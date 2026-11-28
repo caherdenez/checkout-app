@@ -4,7 +4,11 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { DomainError } from '../../domain/errors';
 import { CreateTransactionDto } from './create-transaction.dto';
-import { configureApp } from './configure-app';
+import {
+  configureApp,
+  parseTrustProxy,
+  type HttpOptions,
+} from './configure-app';
 import { toHttpException } from './http-error.mapper';
 import { RateLimitGuard } from './rate-limit.guard';
 
@@ -56,12 +60,12 @@ const validBody = () => ({
   },
 });
 
-const start = async (corsOrigin?: string) => {
+const start = async (options: HttpOptions = {}) => {
   const moduleRef = await Test.createTestingModule({
     imports: [TestModule],
   }).compile();
   const app = moduleRef.createNestApplication();
-  configureApp(app, corsOrigin);
+  configureApp(app, options);
   await app.init();
   return app;
 };
@@ -79,7 +83,7 @@ describe('HTTP hardening', () => {
   });
 
   it('allows only the configured CORS origin', async () => {
-    const app = await start('http://front.test');
+    const app = await start({ corsOrigin: 'http://front.test' });
     const ok = await request(app.getHttpServer())
       .get('/domain/x')
       .set('Origin', 'http://front.test');
@@ -118,6 +122,56 @@ describe('HTTP hardening', () => {
         'retry-after'
       ],
     ).toBeDefined();
+    await app.close();
+  });
+});
+
+describe('proxy and shutdown', () => {
+  const hit = (app: Awaited<ReturnType<typeof start>>, client: string) =>
+    request(app.getHttpServer())
+      .get('/domain/x')
+      .set('X-Forwarded-For', client);
+
+  it('without trust proxy every client behind the proxy shares one rate-limit bucket', async () => {
+    const app = await start();
+    const statuses: number[] = [];
+    for (let i = 0; i < 10; i++)
+      statuses.push((await hit(app, `10.0.0.${i}`)).status);
+    expect(statuses.slice(8)).toEqual([429, 429]);
+    await app.close();
+  });
+
+  it('with trust proxy each real client gets its own bucket', async () => {
+    const app = await start({ trustProxy: 1 });
+    const statuses: number[] = [];
+    for (let i = 0; i < 10; i++)
+      statuses.push((await hit(app, `10.0.0.${i}`)).status);
+    expect(statuses.every((s) => s === 409)).toBe(true);
+    await app.close();
+  });
+
+  it('parses TRUST_PROXY', () => {
+    expect(parseTrustProxy()).toBe(false);
+    expect(parseTrustProxy('')).toBe(false);
+    expect(parseTrustProxy('false')).toBe(false);
+    expect(parseTrustProxy('true')).toBe(true);
+    expect(parseTrustProxy('2')).toBe(2);
+    expect(parseTrustProxy('loopback')).toBe('loopback');
+  });
+
+  it('registers shutdown hooks so the DB pool is closed on SIGTERM', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [TestModule],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    let registered = false;
+    const original = app.enableShutdownHooks.bind(app);
+    app.enableShutdownHooks = (...args) => {
+      registered = true;
+      return original(...args);
+    };
+    configureApp(app);
+    expect(registered).toBe(true);
     await app.close();
   });
 });
@@ -236,6 +290,36 @@ describe('error handling', () => {
     expect(http.getStatus()).toBe(status);
     expect(JSON.stringify(http.getResponse())).toContain(message);
     expect(JSON.stringify(http.getResponse())).not.toContain('prv_secret');
+  });
+});
+
+describe('RateLimitGuard pruning', () => {
+  const ctx = (ip: string) =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({ ip }),
+        getResponse: () => ({ setHeader: () => undefined }),
+      }),
+    }) as never;
+
+  it('scans for expired windows at most once per window, not for every new client', () => {
+    let now = 0;
+    const guard = new RateLimitGuard(5, 1000, () => now);
+    const has = (k: string) =>
+      (guard as unknown as { windows: Map<string, unknown> }).windows.has(k);
+    guard.canActivate(ctx('a')); // prune ran at t=0
+    now = 900;
+    guard.canActivate(ctx('f')); // f expires at 1900
+    now = 1000;
+    guard.canActivate(ctx('x')); // prune runs: a is gone, f is still valid
+    expect(has('a')).toBe(false);
+    expect(has('f')).toBe(true);
+    now = 1900;
+    guard.canActivate(ctx('z')); // f is expired, but the last prune was under a window ago
+    expect(has('f')).toBe(true);
+    now = 2000;
+    guard.canActivate(ctx('w')); // next prune
+    expect(has('f')).toBe(false);
   });
 });
 

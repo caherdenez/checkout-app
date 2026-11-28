@@ -78,10 +78,14 @@ are never cached. If a token has expired the gateway rejects the payment, the tr
 - **Unauthenticated reads:** `GET /customers/:id`, `/deliveries/:id` and `/transactions/:id` have no
   authentication (not part of the brief). The UUID acts as an unguessable capability, not as
   authorization; this is a known limitation.
-- **Pending payments:** a PENDING transaction keeps its stock reserved. Each sync that still finds it
-  pending counts as an attempt (at most one per 5 s); after 4 attempts, or 15 minutes, it is resolved
-  against the gateway and, if still unresolved, marked ERROR and the stock is released.
-  The pure rules live in `backend/src/domain/sync-rules.ts`.
+- **Behind a proxy or load balancer:** set `TRUST_PROXY` (number of hops, or `true`). Without it the
+  rate limit sees only the proxy's IP and every user shares one bucket. The app also closes the
+  database pool on SIGTERM (shutdown hooks).
+- **Pending payments (planned, B5):** a PENDING transaction keeps its stock reserved. The sync use case
+  will count an attempt each time it still finds it pending (at most one per 5 s) and resolve it
+  against the gateway after 4 attempts or 15 minutes, marking it ERROR and releasing the stock if it
+  is still unresolved. The pure rules already exist in `backend/src/domain/sync-rules.ts`; the use
+  case that applies them is not built yet.
 
 ## Money
 
