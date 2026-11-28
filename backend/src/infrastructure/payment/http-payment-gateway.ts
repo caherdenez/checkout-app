@@ -1,4 +1,4 @@
-import { err, ok, ResultAsync, type Result } from 'neverthrow';
+import { err, errAsync, ok, ResultAsync, type Result } from 'neverthrow';
 import type {
   GatewayTransaction,
   PaymentGateway,
@@ -19,6 +19,7 @@ export interface PaymentGatewayConfig {
 }
 
 const CENTS = 100;
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
 // Timeouts, network failures, 5xx and unreadable bodies: the outcome is unknown.
 const unknown = (message: string) => err(DomainError.gateway(message, true));
 
@@ -51,7 +52,15 @@ const toTransaction = (
 };
 
 export class HttpPaymentGateway implements PaymentGateway {
-  constructor(private readonly config: PaymentGatewayConfig) {}
+  private readonly baseUrl: string;
+
+  constructor(private readonly config: PaymentGatewayConfig) {
+    const { protocol, hostname } = new URL(config.baseUrl);
+    if (protocol !== 'https:' && !LOCAL_HOSTS.includes(hostname)) {
+      throw new Error('The payment gateway URL must use https');
+    }
+    this.baseUrl = config.baseUrl.replace(/\/+$/, '');
+  }
 
   getAcceptanceToken() {
     return this.call('GET', `/merchants/${this.config.publicKey}`).andThen(
@@ -73,21 +82,35 @@ export class HttpPaymentGateway implements PaymentGateway {
     customerEmail: string;
     cardToken: string;
     acceptanceToken: string;
-  }) {
+  }): ResultAsync<GatewayTransaction, DomainError> {
+    if (!Number.isInteger(input.amountInPesos) || input.amountInPesos <= 0) {
+      return errAsync(
+        DomainError.validation(
+          'amount must be a positive whole number of pesos',
+        ),
+      );
+    }
     const amountInCents = input.amountInPesos * CENTS;
     return this.call('POST', '/transactions', {
-      acceptance_token: input.acceptanceToken,
-      amount_in_cents: amountInCents,
-      currency: input.currency,
-      signature: integritySignature(
-        input.reference,
-        amountInCents,
-        input.currency,
-        this.config.integritySecret,
-      ),
-      customer_email: input.customerEmail,
-      reference: input.reference,
-      payment_method: { type: 'CARD', token: input.cardToken, installments: 1 },
+      auth: true,
+      body: {
+        acceptance_token: input.acceptanceToken,
+        amount_in_cents: amountInCents,
+        currency: input.currency,
+        signature: integritySignature(
+          input.reference,
+          amountInCents,
+          input.currency,
+          this.config.integritySecret,
+        ),
+        customer_email: input.customerEmail,
+        reference: input.reference,
+        payment_method: {
+          type: 'CARD',
+          token: input.cardToken,
+          installments: 1,
+        },
+      },
     }).andThen((body) => toTransaction(asRecord(body).data));
   }
 
@@ -95,7 +118,7 @@ export class HttpPaymentGateway implements PaymentGateway {
     return this.call(
       'GET',
       `/transactions/${encodeURIComponent(gatewayTransactionId)}`,
-      undefined,
+      { auth: true },
     ).andThen((body) => toTransaction(asRecord(body).data));
   }
 
@@ -103,10 +126,12 @@ export class HttpPaymentGateway implements PaymentGateway {
     return this.call(
       'GET',
       `/transactions?reference=${encodeURIComponent(reference)}`,
+      { auth: true },
     ).andThen((body) => {
       const data = asRecord(body).data;
-      if (!Array.isArray(data))
+      if (!Array.isArray(data)) {
         return unknown('payment gateway returned an unexpected list');
+      }
       return data.length === 0 ? ok(null) : toTransaction(data[0]);
     });
   }
@@ -114,30 +139,33 @@ export class HttpPaymentGateway implements PaymentGateway {
   private call(
     method: 'GET' | 'POST',
     path: string,
-    body?: unknown,
+    opts: { auth?: boolean; body?: unknown } = {},
   ): ResultAsync<unknown, DomainError> {
     // Error messages are fixed strings: never echo keys, URLs or response bodies.
     return new ResultAsync(
       (async (): Promise<Result<unknown, DomainError>> => {
         let res: Response;
         try {
-          res = await fetch(`${this.config.baseUrl}${path}`, {
+          res = await fetch(`${this.baseUrl}${path}`, {
             method,
             headers: {
               'content-type': 'application/json',
-              // Only the transactions endpoints need the private key.
-              ...(path.startsWith('/transactions')
+              ...(opts.auth
                 ? { authorization: `Bearer ${this.config.privateKey}` }
                 : {}),
             },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            ...(opts.body === undefined
+              ? {}
+              : { body: JSON.stringify(opts.body) }),
+            redirect: 'error', // never follow a redirect carrying the private key
             signal: AbortSignal.timeout(this.config.timeoutMs),
           });
         } catch {
           return unknown('payment gateway unreachable');
         }
-        if (res.status >= 500)
+        if (res.status >= 500) {
           return unknown(`payment gateway error (${res.status})`);
+        }
         if (!res.ok) {
           return err(
             DomainError.gateway(

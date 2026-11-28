@@ -191,6 +191,49 @@ describe('timeouts', () => {
   });
 });
 
+describe('hardening', () => {
+  it('requires https except for local hosts, and tolerates a trailing slash', async () => {
+    expect(
+      () =>
+        new HttpPaymentGateway({
+          ...config,
+          baseUrl: 'http://gateway.test/v1',
+        }),
+    ).toThrow('https');
+    nock(BASE)
+      .get('/merchants/pub_test_key')
+      .reply(200, {
+        data: { presigned_acceptance: { acceptance_token: 'acc' } },
+      });
+    const slash = new HttpPaymentGateway({ ...config, baseUrl: `${BASE}/` });
+    expect((await slash.getAcceptanceToken())._unsafeUnwrap()).toBe('acc');
+  });
+  it.each([0, -5, 10.5, NaN])(
+    'refuses to send amount %s',
+    async (amountInPesos) => {
+      const scope = nock(BASE)
+        .post('/transactions')
+        .reply(201, { data: raw() });
+      expect(
+        (
+          await gateway.createTransaction({ ...input, amountInPesos })
+        )._unsafeUnwrapErr().type,
+      ).toBe('VALIDATION');
+      expect(scope.isDone()).toBe(false);
+    },
+  );
+  it('never follows redirects with the private key', async () => {
+    nock(BASE)
+      .get('/transactions/gw-1')
+      .reply(302, '', { location: 'https://evil.test/steal' });
+    const evil = nock('https://evil.test').get('/steal').reply(200, {});
+    expect(
+      (await gateway.getTransaction('gw-1'))._unsafeUnwrapErr(),
+    ).toMatchObject({ ambiguous: true });
+    expect(evil.isDone()).toBe(false);
+  });
+});
+
 describe('getTransaction', () => {
   it('reads a transaction by id (pesos, not cents)', async () => {
     nock(BASE, { reqheaders: { authorization: 'Bearer prv_test_key' } })
@@ -258,6 +301,17 @@ describe('PaymentModule', () => {
         await ref.get<PaymentGateway>(PAYMENT_GATEWAY).getAcceptanceToken()
       )._unsafeUnwrap(),
     ).toBe('acc');
+  });
+  it('fails fast when a variable is empty', async () => {
+    Object.assign(process.env, ENV, { PAYMENT_PUBLIC_KEY: '' });
+    await expect(
+      Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+          PaymentModule,
+        ],
+      }).compile(),
+    ).rejects.toThrow('PAYMENT_PUBLIC_KEY is required');
   });
   it('uses a 10s default timeout and fails fast when a variable is missing', async () => {
     Object.assign(process.env, ENV);
