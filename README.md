@@ -65,6 +65,24 @@ tokens back in `POST /transactions`; the backend forwards them to the gateway. T
 are never cached. If a token has expired the gateway rejects the payment, the transaction ends in
 `ERROR` (stock released) and the client starts a new attempt with a new idempotency key.
 
+## API
+
+Interactive documentation (Swagger UI) at `/docs`, OpenAPI document at `/docs-json`.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/products`, `/products/:id` | Catalog with the stock available now (stale reservations are released first) |
+| GET | `/payment/terms` | The two contracts to accept before paying (token + link each) |
+| POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey` |
+| GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction |
+| GET | `/customers/:id`, `/deliveries/:id` | Read the customer / delivery of a payment |
+| GET | `/health` | Liveness |
+
+Controllers are thin: they call one use case and turn its `Result` into a response through
+`respond()`. Responses are built field by field (`responses.ts`), so internal columns never leak.
+A malformed id answers 404 like an unknown one. The HTTP tests mount the real controllers and use
+cases over in-memory adapters (`backend/test/http-app.ts`): no database, no network.
+
 ## Security (backend)
 
 - **Card data:** the card number and CVC never reach the API. Cards are tokenized in the browser;

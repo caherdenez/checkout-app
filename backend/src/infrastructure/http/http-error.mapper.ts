@@ -6,6 +6,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import type { ResultAsync } from 'neverthrow';
 import type { DomainError } from '../../domain/errors';
 
 /**
@@ -25,4 +26,16 @@ export const toHttpException = (error: DomainError): HttpException => {
     case 'PERSISTENCE_ERROR':
       return new InternalServerErrorException('Internal server error');
   }
+};
+
+/**
+ * Controllers' bridge to the railway: waits for the use case and throws the HTTP error for a
+ * failure. It is the only `throw` in the request path, and it lives outside domain and application.
+ */
+export const respond = async <T>(
+  result: ResultAsync<T, DomainError>,
+): Promise<T> => {
+  const settled = await result;
+  if (settled.isErr()) throw toHttpException(settled.error);
+  return settled.value;
 };
