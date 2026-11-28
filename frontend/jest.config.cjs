@@ -20,12 +20,12 @@ module.exports = {
     '\\.module\\.css$': 'identity-obj-proxy',
     '\\.(css|svg|png|jpg|jpeg)$': '<rootDir>/src/test/file-stub.ts',
     // `import.meta.env` only exists in Vite: tests use a plain config instead.
-    '^(\\.{1,2}/)+config$': '<rootDir>/src/test/config.ts',
+    '^(\\.{1,2}/)+appConfig$': '<rootDir>/src/test/config.ts',
   },
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',
     '!src/main.tsx',
-    '!src/config.ts', // reads Vite's import.meta.env, replaced by a plain object under Jest
+    '!src/appConfig.ts', // reads Vite's import.meta.env, replaced by a plain object under Jest
     '!src/**/*.d.ts',
     '!src/test/**',
     '!src/**/*.test.{ts,tsx}',

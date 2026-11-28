@@ -1,0 +1,113 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* A fixed box: the layout never jumps while the image loads, and a huge image can never overflow. */
+.imageBox {
+  aspect-ratio: 4 / 3;
+  background: #e9ebf0;
+  overflow: hidden;
+}
+
+.image,
+.placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.placeholder {
+  background: repeating-linear-gradient(45deg, #e9ebf0, #e9ebf0 12px, #f2f3f6 12px, #f2f3f6 24px);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space);
+}
+
+.name {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  margin: 0;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.price {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.stock {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 0.875rem;
+}
+
+.soldOut {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.quantity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.step {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.count {
+  min-width: 2ch;
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.pay {
+  min-height: 48px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pay:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+}
+
+.pay:disabled {
+  background: var(--color-border);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
