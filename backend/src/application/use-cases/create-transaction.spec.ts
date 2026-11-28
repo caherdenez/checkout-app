@@ -1,0 +1,268 @@
+import { errAsync, okAsync } from 'neverthrow';
+import {
+  FakeCustomers,
+  FakeGateway,
+  FakeProducts,
+  FakeTransactions,
+  World,
+} from '../../../test/fakes/in-memory';
+import { DomainError } from '../../domain/errors';
+import { CreateTransaction } from './create-transaction';
+import {
+  MAX_QUANTITY,
+  validateCreateTransaction,
+  type CreateTransactionCommand,
+} from './create-transaction.command';
+
+const PRODUCT = '11111111-1111-4111-8111-111111111111';
+const KEY = '22222222-2222-4222-8222-222222222222';
+const FEES = { baseFeeInPesos: 3_000, deliveryFeeInPesos: 8_000 };
+
+const command = (
+  over: Partial<CreateTransactionCommand> = {},
+): CreateTransactionCommand => ({
+  idempotencyKey: KEY,
+  productId: PRODUCT,
+  quantity: 2,
+  cardToken: 'tok_test_abc',
+  customer: {
+    email: 'Ana@Mail.co',
+    fullName: 'Ana Perez',
+    phone: '3001234567',
+  },
+  delivery: {
+    address: 'Calle 1 # 2-3',
+    city: 'Bogota',
+    region: 'DC',
+    postalCode: '110111',
+  },
+  ...over,
+});
+
+const setup = () => {
+  const world = new World();
+  world.products.set(PRODUCT, {
+    id: PRODUCT,
+    name: 'Keyboard',
+    description: 'd',
+    priceInPesos: 100_000,
+    stock: 5,
+    imageUrl: 'u',
+  });
+  const transactions = new FakeTransactions(world);
+  const gateway = new FakeGateway();
+  const useCase = new CreateTransaction(
+    new FakeProducts(world),
+    new FakeCustomers(world),
+    transactions,
+    gateway,
+    FEES,
+  );
+  return {
+    world,
+    transactions,
+    gateway,
+    useCase,
+    stock: () => world.products.get(PRODUCT)!.stock,
+  };
+};
+
+describe('CreateTransaction railway', () => {
+  it('happy path: reserves stock, creates PENDING, calls the gateway and stores its id', async () => {
+    const { useCase, gateway, stock, world } = setup();
+    const tx = (await useCase.execute(command()))._unsafeUnwrap();
+    expect(tx).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: 'gw-1',
+      reference: KEY,
+      subtotalInPesos: 200_000,
+      totalInPesos: 211_000, // + base fee 3.000 + delivery fee 8.000
+    });
+    expect(stock()).toBe(3);
+    expect(gateway.calls).toEqual(['acceptance', 'create']);
+    expect([...world.customers.values()][0].email).toBe('ana@mail.co');
+  });
+
+  it('an immediate APPROVED is stored as PENDING: only the sync approves', async () => {
+    const { useCase, gateway } = setup();
+    gateway.create = (i) =>
+      okAsync({
+        gatewayTransactionId: 'gw-9',
+        reference: i.reference,
+        status: 'APPROVED',
+        amountInPesos: i.amountInPesos,
+        currency: 'COP',
+      });
+    expect((await useCase.execute(command()))._unsafeUnwrap()).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: 'gw-9',
+    });
+  });
+
+  it('a DECLINED answer is a normal result (not an error) and releases the stock', async () => {
+    const { useCase, gateway, stock } = setup();
+    gateway.create = (i) =>
+      okAsync({
+        gatewayTransactionId: 'gw-2',
+        reference: i.reference,
+        status: 'DECLINED',
+        amountInPesos: i.amountInPesos,
+        currency: 'COP',
+      });
+    expect((await useCase.execute(command()))._unsafeUnwrap()).toMatchObject({
+      status: 'DECLINED',
+    });
+    expect(stock()).toBe(5);
+  });
+
+  it('a retry with the same idempotency key returns the same transaction without charging again', async () => {
+    const { useCase, gateway, stock } = setup();
+    const first = (await useCase.execute(command()))._unsafeUnwrap();
+    const again = (await useCase.execute(command()))._unsafeUnwrap();
+    expect(again.id).toBe(first.id);
+    expect(gateway.calls).toEqual(['acceptance', 'create']);
+    expect(stock()).toBe(3);
+  });
+
+  it('invalid command: fails before touching anything', async () => {
+    const { useCase, gateway, world } = setup();
+    expect(
+      (await useCase.execute(command({ quantity: 0 })))._unsafeUnwrapErr().type,
+    ).toBe('VALIDATION');
+    expect(gateway.calls).toEqual([]);
+    expect(world.transactions.size).toBe(0);
+  });
+
+  it('unknown product: NOT_FOUND, no transaction, no gateway call', async () => {
+    const { useCase, gateway, world } = setup();
+    const err = (
+      await useCase.execute(
+        command({ productId: '33333333-3333-4333-8333-333333333333' }),
+      )
+    )._unsafeUnwrapErr();
+    expect(err.type).toBe('NOT_FOUND');
+    expect(gateway.calls).toEqual([]);
+    expect(world.transactions.size).toBe(0);
+  });
+
+  it('not enough stock: OUT_OF_STOCK, no transaction, no gateway call', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    expect(
+      (await useCase.execute(command({ quantity: 6 })))._unsafeUnwrapErr(),
+    ).toEqual({ type: 'OUT_OF_STOCK', productId: PRODUCT });
+    expect(gateway.calls).toEqual([]);
+    expect(world.transactions.size).toBe(0);
+    expect(stock()).toBe(5);
+  });
+
+  it('definitive failure getting the acceptance token: ERROR, stock released, error propagates', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    gateway.acceptance = errAsync(DomainError.gateway('rejected (401)'));
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toMatchObject(
+      { type: 'GATEWAY_ERROR', ambiguous: false },
+    );
+    expect([...world.transactions.values()][0].status).toBe('ERROR');
+    expect(stock()).toBe(5);
+  });
+
+  it('definitive gateway rejection: ERROR, stock released, error propagates', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    gateway.create = () => errAsync(DomainError.gateway('rejected (422)'));
+    expect((await useCase.execute(command()))._unsafeUnwrapErr().type).toBe(
+      'GATEWAY_ERROR',
+    );
+    expect([...world.transactions.values()][0].status).toBe('ERROR');
+    expect(stock()).toBe(5);
+  });
+
+  it('ambiguous gateway outcome (timeout): stays PENDING with the stock reserved, for the sync to resolve', async () => {
+    const { useCase, gateway, stock } = setup();
+    gateway.create = () =>
+      errAsync(DomainError.gateway('payment gateway unreachable', true));
+    expect((await useCase.execute(command()))._unsafeUnwrap()).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: null,
+    });
+    expect(stock()).toBe(3);
+  });
+
+  it('persistence failing after the gateway answered: error propagates, transaction stays PENDING', async () => {
+    const { useCase, transactions, world, stock } = setup();
+    transactions.failUpdateStatus = true;
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
+      type: 'PERSISTENCE_ERROR',
+    });
+    expect([...world.transactions.values()][0].status).toBe('PENDING');
+    expect(stock()).toBe(3);
+  });
+});
+
+describe('validateCreateTransaction', () => {
+  it('normalizes: trims strings and lower-cases the email', () => {
+    const v = validateCreateTransaction(
+      command({
+        cardToken: '  tok_x  ',
+        customer: {
+          email: ' A@B.co ',
+          fullName: ' Ana ',
+          phone: '+573001234567',
+        },
+      }),
+    )._unsafeUnwrap();
+    expect(v.cardToken).toBe('tok_x');
+    expect(v.customer).toEqual({
+      email: 'a@b.co',
+      fullName: 'Ana',
+      phone: '+573001234567',
+    });
+  });
+
+  it.each([
+    ['bad idempotency key', { idempotencyKey: 'abc' }],
+    ['empty idempotency key', { idempotencyKey: '' }],
+    ['bad product id', { productId: 'not-a-uuid' }],
+    ['zero quantity', { quantity: 0 }],
+    ['fractional quantity', { quantity: 1.5 }],
+    ['quantity above the limit', { quantity: MAX_QUANTITY + 1 }],
+    ['missing card token', { cardToken: '' }],
+    ['a card number instead of a token', { cardToken: '4242 4242 4242 4242' }],
+    ['a bare card number', { cardToken: '4242424242424242' }],
+    [
+      'bad email',
+      { customer: { email: 'nope', fullName: 'Ana', phone: '3001234567' } },
+    ],
+    [
+      'missing name',
+      { customer: { email: 'a@b.co', fullName: '  ', phone: '3001234567' } },
+    ],
+    [
+      'bad phone',
+      { customer: { email: 'a@b.co', fullName: 'Ana', phone: 'abc' } },
+    ],
+    ['missing customer', { customer: undefined }],
+    [
+      'missing address',
+      { delivery: { address: '', city: 'c', region: 'r', postalCode: '1' } },
+    ],
+    [
+      'missing city',
+      { delivery: { address: 'a', city: '', region: 'r', postalCode: '1' } },
+    ],
+    [
+      'missing region',
+      { delivery: { address: 'a', city: 'c', region: '', postalCode: '1' } },
+    ],
+    [
+      'missing postal code',
+      { delivery: { address: 'a', city: 'c', region: 'r', postalCode: '' } },
+    ],
+    ['missing delivery', { delivery: undefined }],
+    ['non-string fields', { cardToken: 123 as unknown as string }],
+  ])('rejects %s', (_name, over) => {
+    expect(
+      validateCreateTransaction(
+        command(over as Partial<CreateTransactionCommand>),
+      )._unsafeUnwrapErr().type,
+    ).toBe('VALIDATION');
+  });
+});
