@@ -3,6 +3,20 @@ import { ConfigService } from '@nestjs/config';
 import { PAYMENT_GATEWAY } from '../../application/ports';
 import { HttpPaymentGateway } from './http-payment-gateway';
 
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** A bad value would make every payment call fail at once or hang for minutes: fail at boot instead. */
+const timeoutMs = (raw?: string): number => {
+  const value =
+    raw === undefined || raw === '' ? DEFAULT_TIMEOUT_MS : Number(raw);
+  if (!Number.isInteger(value) || value < 1_000 || value > 60_000) {
+    throw new Error(
+      'PAYMENT_TIMEOUT_MS must be an integer between 1000 and 60000',
+    );
+  }
+  return value;
+};
+
 @Module({
   providers: [
     {
@@ -20,7 +34,7 @@ import { HttpPaymentGateway } from './http-payment-gateway';
           publicKey: required('PAYMENT_PUBLIC_KEY'),
           privateKey: required('PAYMENT_PRIVATE_KEY'),
           integritySecret: required('PAYMENT_INTEGRITY_SECRET'),
-          timeoutMs: Number(config.get('PAYMENT_TIMEOUT_MS') ?? 10_000),
+          timeoutMs: timeoutMs(config.get<string>('PAYMENT_TIMEOUT_MS')),
         });
       },
     },
