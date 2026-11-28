@@ -1,4 +1,5 @@
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -6,16 +7,21 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import type { TransactionStatus } from '../../domain/entities';
 
-export const products = pgTable('products', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  description: text('description').notNull(),
-  priceInPesos: integer('price_in_pesos').notNull(),
-  stock: integer('stock').notNull(),
-  imageUrl: text('image_url').notNull(),
-});
+export const products = pgTable(
+  'products',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    priceInPesos: integer('price_in_pesos').notNull(),
+    stock: integer('stock').notNull(),
+    imageUrl: text('image_url').notNull(),
+  },
+  (t) => [check('products_stock_non_negative', sql`${t.stock} >= 0`)],
+);
 
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -45,10 +51,17 @@ export const transactions = pgTable(
       .notNull()
       .default('PENDING'),
     gatewayTransactionId: text('gateway_transaction_id'),
-    createdAt: timestamp('created_at').notNull().defaultNow(),
-    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
-  (t) => [index('transactions_status_idx').on(t.status)],
+  (t) => [
+    index('transactions_status_idx').on(t.status),
+    check('transactions_quantity_positive', sql`${t.quantity} > 0`),
+  ],
 );
 
 export const deliveries = pgTable('deliveries', {

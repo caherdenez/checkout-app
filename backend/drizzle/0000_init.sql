@@ -23,7 +23,8 @@ CREATE TABLE "products" (
 	"description" text NOT NULL,
 	"price_in_pesos" integer NOT NULL,
 	"stock" integer NOT NULL,
-	"image_url" text NOT NULL
+	"image_url" text NOT NULL,
+	CONSTRAINT "products_stock_non_negative" CHECK ("products"."stock" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "transactions" (
@@ -38,9 +39,10 @@ CREATE TABLE "transactions" (
 	"total_in_pesos" integer NOT NULL,
 	"status" text DEFAULT 'PENDING' NOT NULL,
 	"gateway_transaction_id" text,
-	"created_at" timestamp DEFAULT now() NOT NULL,
-	"updated_at" timestamp DEFAULT now() NOT NULL,
-	CONSTRAINT "transactions_reference_unique" UNIQUE("reference")
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "transactions_reference_unique" UNIQUE("reference"),
+	CONSTRAINT "transactions_quantity_positive" CHECK ("transactions"."quantity" > 0)
 );
 --> statement-breakpoint
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_transaction_id_transactions_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "public"."transactions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

@@ -83,7 +83,8 @@ export class DrizzleTransactionRepository implements TransactionRepository {
             .where(eq(transactions.id, id))
             .for('update'),
         );
-        if (current.status === 'APPROVED') return current;
+        // Only PENDING can be approved; any final status (APPROVED, DECLINED...) is returned untouched.
+        if (current.status !== 'PENDING') return current;
 
         const stock = await tx
           .update(products)

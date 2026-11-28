@@ -9,6 +9,12 @@ import {
 import { createDb } from './database';
 import { PersistenceModule } from './persistence.module';
 
+const originalUrl = process.env.DATABASE_URL;
+// openTestDb derives `<db>_test` from DATABASE_URL, so never leave it pointing at the test DB.
+afterEach(() => {
+  process.env.DATABASE_URL = originalUrl;
+});
+
 it('wires repositories from DATABASE_URL and closes the pool on shutdown', async () => {
   const { url, close } = await openTestDb();
   process.env.DATABASE_URL = url;

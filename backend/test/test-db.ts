@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import { createDb, type Db } from '../src/infrastructure/persistence/database';
@@ -30,7 +31,7 @@ export async function openTestDb(): Promise<{
   const { db, pool } = createDb(testUrl);
   await migrate(db, { migrationsFolder: './drizzle' });
   await db.execute(
-    'TRUNCATE deliveries, transactions, customers, products CASCADE' as never,
+    sql.raw('TRUNCATE deliveries, transactions, customers, products CASCADE'),
   );
   return { db, url: testUrl, close: () => pool.end() };
 }

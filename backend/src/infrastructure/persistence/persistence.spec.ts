@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { openTestDb } from '../../../test/test-db';
 import type { Db } from './database';
 import { DrizzleCustomerRepository } from './customer.repository';
@@ -171,6 +172,27 @@ describe('TransactionRepository', () => {
     expect(
       (await productRepo.findById(seedProducts[3].id))._unsafeUnwrap().stock,
     ).toBe(seedProducts[3].stock);
+  });
+  it('approve is a no-op on a non-PENDING transaction (no stock change)', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-declined');
+    await txRepo.updateStatus(tx.id, 'DECLINED');
+    const before = (
+      await productRepo.findById(seedProducts[1].id)
+    )._unsafeUnwrap().stock;
+    expect((await txRepo.approve(tx.id))._unsafeUnwrap().status).toBe(
+      'DECLINED',
+    );
+    expect(
+      (await productRepo.findById(seedProducts[1].id))._unsafeUnwrap().stock,
+    ).toBe(before);
+  });
+  it('the database refuses negative stock', async () => {
+    await expect(
+      db
+        .update(products)
+        .set({ stock: -1 })
+        .where(eq(products.id, seedProducts[1].id)),
+    ).rejects.toBeDefined();
   });
   it('rejects duplicate references', async () => {
     await newTx(seedProducts[1].id, 1, 'ref-dup');
