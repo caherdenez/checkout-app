@@ -18,6 +18,18 @@ describe('store persistence', () => {
     expect(persistConfig.whitelist).toEqual(['checkout'])
   })
 
+  it('uses a storage that works as a plain object (no `default` wrapper, which blanked the page under Vite)', async () => {
+    const { storage } = persistConfig
+    expect(typeof storage.getItem).toBe('function')
+    expect(typeof storage.setItem).toBe('function')
+    expect(typeof storage.removeItem).toBe('function')
+    await storage.setItem('probe', 'value')
+    expect(await storage.getItem('probe')).toBe('value')
+    expect(localStorage.getItem('probe')).toBe('value')
+    await storage.removeItem('probe')
+    expect(await storage.getItem('probe')).toBeNull()
+  })
+
   it('writes the checkout to storage and nothing else', async () => {
     const store = createAppStore()
     const persistor = await boot(store)
