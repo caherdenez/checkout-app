@@ -4,7 +4,8 @@ import { createAppStore } from '../../app/store'
 import { mockApi, product, renderWithStore } from '../../test/utils'
 import { saveForm, startCheckout } from './checkoutSlice'
 import type { FormResult } from './CheckoutModal'
-import SummaryModal, { describePaymentError } from './SummaryModal'
+import { describePaymentError } from './paymentError'
+import SummaryModal from './SummaryModal'
 
 const quote = {
   productId: product().id,
@@ -34,7 +35,7 @@ const setup = (routes: Record<string, unknown> = {}) => {
   store.dispatch(saveForm({ customer: secured.customer, delivery: secured.delivery }))
   const api = mockApi({ 'GET /products/11111111-1111-4111-8111-111111111111': product(), 'GET /quote': quote, 'POST /transactions': () => json(created, 201), ...routes })
   const view = renderWithStore(<SummaryModal secured={secured} />, store)
-  return { store, api, ...view, user: userEvent.setup() }
+  return { api, ...view, user: userEvent.setup() }
 }
 
 // The button only becomes real once the total is known: wait for that, not for any button called Pay.
