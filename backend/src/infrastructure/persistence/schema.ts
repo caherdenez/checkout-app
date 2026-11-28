@@ -51,6 +51,8 @@ export const transactions = pgTable(
       .notNull()
       .default('PENDING'),
     gatewayTransactionId: text('gateway_transaction_id'),
+    syncAttempts: integer('sync_attempts').notNull().default(0),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

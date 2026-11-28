@@ -91,6 +91,8 @@ export class FakeTransactions implements TransactionRepository {
       id: randomUUID(),
       status: 'PENDING',
       gatewayTransactionId: null,
+      syncAttempts: 0,
+      lastSyncAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -128,6 +130,26 @@ export class FakeTransactions implements TransactionRepository {
     if (RELEASING.includes(status))
       this.w.products.get(tx.productId)!.stock += tx.quantity;
     return okAsync({ ...tx });
+  }
+  registerSyncAttempt(id: string, now: Date, minIntervalMs: number) {
+    const tx = this.w.transactions.get(id);
+    if (!tx) return errAsync(DomainError.notFound('Transaction', id));
+    const due =
+      tx.lastSyncAt === null ||
+      now.getTime() - tx.lastSyncAt.getTime() >= minIntervalMs;
+    if (tx.status === 'PENDING' && due) {
+      tx.syncAttempts += 1;
+      tx.lastSyncAt = now;
+    }
+    return okAsync({ ...tx });
+  }
+  findStalePending(olderThan: Date, limit: number) {
+    return okAsync(
+      [...this.w.transactions.values()]
+        .filter((t) => t.status === 'PENDING' && t.createdAt < olderThan)
+        .slice(0, limit)
+        .map((t) => ({ ...t })),
+    );
   }
   approve(id: string) {
     const tx = this.w.transactions.get(id);

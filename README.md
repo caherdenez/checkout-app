@@ -56,6 +56,24 @@ A `DECLINED` payment is a normal result (200 with `status: "DECLINED"`), not an 
 Use case tests run against in-memory fakes (`backend/test/fakes`), without Nest or a database:
 one test per exit of the railway.
 
+## Security (backend)
+
+- **Card data:** the card number and CVC never reach the API. Cards are tokenized in the browser;
+  the request accepts only a `cardToken`. The global `ValidationPipe` runs with `whitelist` and
+  `forbidNonWhitelisted`, so any extra field is a 400 that does not echo the value back, and a token
+  that looks like a card number is rejected by the use case. Tests cover both.
+- **Errors:** `DomainError` is mapped to HTTP in one place with fixed messages. A global filter turns
+  anything unexpected into a generic 500 and neither logs nor returns the raw exception.
+- **Headers and access:** Helmet (HSTS, CSP, nosniff, no `X-Powered-By`), `Cache-Control: no-store`,
+  CORS limited to `CORS_ORIGIN` (none if unset) and a per-IP rate limit.
+- **Unauthenticated reads:** `GET /customers/:id`, `/deliveries/:id` and `/transactions/:id` have no
+  authentication (not part of the brief). The UUID acts as an unguessable capability, not as
+  authorization; this is a known limitation.
+- **Pending payments:** a PENDING transaction keeps its stock reserved. Each sync that still finds it
+  pending counts as an attempt (at most one per 5 s); after 4 attempts, or 15 minutes, it is resolved
+  against the gateway and, if still unresolved, marked ERROR and the stock is released.
+  The pure rules live in `backend/src/domain/sync-rules.ts`.
+
 ## Money
 
 Amounts are whole COP pesos everywhere in the domain and the database (`*_in_pesos`).
