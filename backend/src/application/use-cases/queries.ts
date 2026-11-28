@@ -1,4 +1,3 @@
-import { okAsync } from 'neverthrow';
 import type {
   CustomerRepository,
   DeliveryRepository,
@@ -17,31 +16,30 @@ import type { ResolveStalePending } from './resolve-stale-pending';
 /** Query use cases: thin on purpose, they only depend on a port. */
 /**
  * Stock shown to customers must not include reservations that will never be paid, so both product
- * reads first resolve the stale PENDING ones. If that fails the read still answers.
+ * reads first kick off the reconciliation of stale PENDING ones. It runs in the background: a read
+ * only reads, and never waits for the payment gateway.
  */
+type StaleResolver = Pick<ResolveStalePending, 'trigger'>;
+
 export class GetProducts {
   constructor(
     private readonly products: ProductRepository,
-    private readonly resolveStale: ResolveStalePending,
+    private readonly resolveStale: StaleResolver,
   ) {}
   execute(): Res<Product[]> {
-    return this.resolveStale
-      .execute()
-      .orElse(() => okAsync(0))
-      .andThen(() => this.products.findAll());
+    this.resolveStale.trigger();
+    return this.products.findAll();
   }
 }
 
 export class GetProduct {
   constructor(
     private readonly products: ProductRepository,
-    private readonly resolveStale: ResolveStalePending,
+    private readonly resolveStale: StaleResolver,
   ) {}
   execute(id: string): Res<Product> {
-    return this.resolveStale
-      .execute()
-      .orElse(() => okAsync(0))
-      .andThen(() => this.products.findById(id));
+    this.resolveStale.trigger();
+    return this.products.findById(id);
   }
 }
 

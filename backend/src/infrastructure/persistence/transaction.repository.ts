@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, or, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, or, isNull, lte, sql } from 'drizzle-orm';
 import type { TransactionRepository } from '../../application/ports';
 import { DomainError } from '../../domain/errors';
 import type {
@@ -141,7 +141,8 @@ export class DrizzleTransactionRepository implements TransactionRepository {
             lt(transactions.createdAt, olderThan),
           ),
         )
-        .orderBy(asc(transactions.createdAt))
+        // Random on purpose: payments that stay PENDING at the gateway must not starve the others.
+        .orderBy(sql`random()`)
         .limit(limit),
     );
   }

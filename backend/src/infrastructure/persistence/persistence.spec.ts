@@ -213,7 +213,7 @@ describe('TransactionRepository', () => {
         .type,
     ).toBe('NOT_FOUND');
   });
-  it('findStalePending returns only old PENDING transactions, oldest first', async () => {
+  it('findStalePending returns only old PENDING transactions', async () => {
     const old = await newTx(seedProducts[1].id, 1, 'ref-stale-old');
     const fresh = await newTx(seedProducts[1].id, 1, 'ref-stale-fresh');
     const done = await newTx(seedProducts[1].id, 1, 'ref-stale-done');

@@ -1,4 +1,4 @@
-import { errAsync, okAsync } from 'neverthrow';
+import { ResultAsync, ok, okAsync } from 'neverthrow';
 import {
   FakeCustomers,
   FakeDeliveries,
@@ -7,7 +7,6 @@ import {
   FakeTransactions,
   World,
 } from '../../../test/fakes/in-memory';
-import { DomainError } from '../../domain/errors';
 import { ResolveStalePending } from './resolve-stale-pending';
 import { SyncTransactionStatus } from './sync-transaction-status';
 import {
@@ -44,7 +43,7 @@ world.deliveries.set('d1', {
 });
 
 // Nothing is stale in these tests.
-const noStale = { execute: () => okAsync(0) } as unknown as ResolveStalePending;
+const noStale = { trigger: () => undefined };
 
 describe('query use cases', () => {
   it('GetProducts and GetProduct', async () => {
@@ -61,7 +60,7 @@ describe('query use cases', () => {
         .type,
     ).toBe('NOT_FOUND');
   });
-  it('product reads resolve stale reservations first, so the stock they show is real', async () => {
+  it('product reads reconcile stale reservations in the background, without waiting for it', async () => {
     const w = new World();
     w.products.set('p1', {
       id: 'p1',
@@ -96,32 +95,44 @@ describe('query use cases', () => {
     )._unsafeUnwrap();
     w.transactions.get(tx.id)!.createdAt = new Date('2020-01-01');
     w.transactions.get(tx.id)!.gatewayTransactionId = 'gw-1';
+    const answer = {
+      gatewayTransactionId: 'gw-1',
+      reference: 'r1',
+      status: 'DECLINED' as const,
+      amountInPesos: 3,
+      currency: 'COP',
+    };
+    // the gateway answers only when we say so: the read must not depend on it
+    let release!: () => void;
     gateway.get = () =>
-      okAsync({
-        gatewayTransactionId: 'gw-1',
-        reference: 'r1',
-        status: 'DECLINED',
-        amountInPesos: 3,
-        currency: 'COP',
-      });
+      new ResultAsync(
+        new Promise((resolve) => (release = () => resolve(ok(answer)))),
+      );
 
-    expect(w.products.get('p1')!.stock).toBe(1); // 2 of 3 reserved by the abandoned payment
-    expect(
-      (
-        await new GetProducts(new FakeProducts(w), stale).execute()
-      )._unsafeUnwrap()[0].stock,
-    ).toBe(3);
+    const read = await new GetProducts(new FakeProducts(w), stale).execute();
+    expect(read._unsafeUnwrap()[0].stock).toBe(1); // answered at once, gateway still pending
+    expect(typeof release).toBe('function'); // ...and the reconciliation did start
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(w.products.get('p1')!.stock).toBe(3); // reservation came back in the background
   });
-  it('product reads still answer when resolving stale reservations fails', async () => {
-    const failing = {
-      execute: () => errAsync(DomainError.persistence()),
-    } as unknown as ResolveStalePending;
-    const products = new FakeProducts(world);
+  it('a gateway that never answers cannot delay product reads', async () => {
+    const w = new World();
+    w.products.set('p1', {
+      id: 'p1',
+      name: 'n',
+      description: 'd',
+      priceInPesos: 1,
+      stock: 1,
+      imageUrl: 'u',
+    });
+    const hanging = { trigger: () => undefined };
+    const products = new FakeProducts(w);
     expect(
-      (await new GetProducts(products, failing).execute())._unsafeUnwrap(),
+      (await new GetProducts(products, hanging).execute())._unsafeUnwrap(),
     ).toHaveLength(1);
     expect(
-      (await new GetProduct(products, failing).execute('p1'))._unsafeUnwrap()
+      (await new GetProduct(products, hanging).execute('p1'))._unsafeUnwrap()
         .id,
     ).toBe('p1');
   });
