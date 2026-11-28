@@ -1,5 +1,5 @@
 {
-  "id": "0d59ef09-ff25-4b0a-902e-3e67c1b66a29",
+  "id": "0747f464-c178-4ab7-87c3-7c0cbf81ffa3",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -152,8 +152,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "price_in_cents": {
-          "name": "price_in_cents",
+        "price_in_pesos": {
+          "name": "price_in_pesos",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -214,26 +214,26 @@
           "primaryKey": false,
           "notNull": true
         },
-        "subtotal_in_cents": {
-          "name": "subtotal_in_cents",
+        "subtotal_in_pesos": {
+          "name": "subtotal_in_pesos",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "base_fee_in_cents": {
-          "name": "base_fee_in_cents",
+        "base_fee_in_pesos": {
+          "name": "base_fee_in_pesos",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "delivery_fee_in_cents": {
-          "name": "delivery_fee_in_cents",
+        "delivery_fee_in_pesos": {
+          "name": "delivery_fee_in_pesos",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "total_in_cents": {
-          "name": "total_in_cents",
+        "total_in_pesos": {
+          "name": "total_in_pesos",
           "type": "integer",
           "primaryKey": false,
           "notNull": true

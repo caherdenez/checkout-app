@@ -46,21 +46,29 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     status: TransactionStatus,
     gatewayTransactionId?: string,
   ) {
-    return run(async () =>
-      one(
-        'Transaction',
-        id,
-        await this.db
-          .update(transactions)
-          .set({
-            status,
-            updatedAt: new Date(),
-            ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
-          })
-          .where(eq(transactions.id, id))
-          .returning(),
-      ),
-    );
+    return run(async () => {
+      const updated = await this.db
+        .update(transactions)
+        .set({
+          status,
+          updatedAt: new Date(),
+          ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
+        })
+        .where(and(eq(transactions.id, id), eq(transactions.status, 'PENDING')))
+        .returning();
+      // Already final (or missing): return the stored row untouched, so repeated syncs are no-ops.
+      return (
+        updated[0] ??
+        one(
+          'Transaction',
+          id,
+          await this.db
+            .select()
+            .from(transactions)
+            .where(eq(transactions.id, id)),
+        )
+      );
+    });
   }
 
   approve(id: string) {

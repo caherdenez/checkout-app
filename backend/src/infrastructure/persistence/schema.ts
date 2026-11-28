@@ -12,7 +12,7 @@ export const products = pgTable('products', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
   description: text('description').notNull(),
-  priceInCents: integer('price_in_cents').notNull(),
+  priceInPesos: integer('price_in_pesos').notNull(),
   stock: integer('stock').notNull(),
   imageUrl: text('image_url').notNull(),
 });
@@ -36,10 +36,10 @@ export const transactions = pgTable(
       .notNull()
       .references(() => customers.id),
     quantity: integer('quantity').notNull(),
-    subtotalInCents: integer('subtotal_in_cents').notNull(),
-    baseFeeInCents: integer('base_fee_in_cents').notNull(),
-    deliveryFeeInCents: integer('delivery_fee_in_cents').notNull(),
-    totalInCents: integer('total_in_cents').notNull(),
+    subtotalInPesos: integer('subtotal_in_pesos').notNull(),
+    baseFeeInPesos: integer('base_fee_in_pesos').notNull(),
+    deliveryFeeInPesos: integer('delivery_fee_in_pesos').notNull(),
+    totalInPesos: integer('total_in_pesos').notNull(),
     status: text('status')
       .$type<TransactionStatus>()
       .notNull()

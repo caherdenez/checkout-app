@@ -21,7 +21,7 @@ CREATE TABLE "products" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
 	"description" text NOT NULL,
-	"price_in_cents" integer NOT NULL,
+	"price_in_pesos" integer NOT NULL,
 	"stock" integer NOT NULL,
 	"image_url" text NOT NULL
 );
@@ -32,10 +32,10 @@ CREATE TABLE "transactions" (
 	"product_id" uuid NOT NULL,
 	"customer_id" uuid NOT NULL,
 	"quantity" integer NOT NULL,
-	"subtotal_in_cents" integer NOT NULL,
-	"base_fee_in_cents" integer NOT NULL,
-	"delivery_fee_in_cents" integer NOT NULL,
-	"total_in_cents" integer NOT NULL,
+	"subtotal_in_pesos" integer NOT NULL,
+	"base_fee_in_pesos" integer NOT NULL,
+	"delivery_fee_in_pesos" integer NOT NULL,
+	"total_in_pesos" integer NOT NULL,
 	"status" text DEFAULT 'PENDING' NOT NULL,
 	"gateway_transaction_id" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,

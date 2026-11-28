@@ -14,7 +14,7 @@ export interface Product {
   id: string;
   name: string;
   description: string;
-  priceInCents: number;
+  priceInPesos: number;
   stock: number;
   imageUrl: string;
 }
@@ -28,10 +28,10 @@ export interface Customer {
 export type CustomerData = Omit<Customer, 'id'>;
 
 export interface Amounts {
-  subtotalInCents: number;
-  baseFeeInCents: number;
-  deliveryFeeInCents: number;
-  totalInCents: number;
+  subtotalInPesos: number;
+  baseFeeInPesos: number;
+  deliveryFeeInPesos: number;
+  totalInPesos: number;
 }
 
 export interface Transaction extends Amounts {

@@ -26,10 +26,11 @@ export async function openTestDb(): Promise<{
   if (exists.rowCount === 0) await admin.query(`CREATE DATABASE "${testName}"`);
   await admin.end();
 
-  const { db, pool } = createDb(withDatabase(url, testName));
+  const testUrl = withDatabase(url, testName);
+  const { db, pool } = createDb(testUrl);
   await migrate(db, { migrationsFolder: './drizzle' });
   await db.execute(
     'TRUNCATE deliveries, transactions, customers, products CASCADE' as never,
   );
-  return { db, close: () => pool.end() };
+  return { db, url: testUrl, close: () => pool.end() };
 }
