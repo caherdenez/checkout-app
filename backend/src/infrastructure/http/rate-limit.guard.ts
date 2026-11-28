@@ -18,6 +18,8 @@ export class RateLimitGuard implements CanActivate {
     { count: number; resetAt: number }
   >();
 
+  private nextPrune = 0;
+
   constructor(
     private readonly limit = 60,
     private readonly windowMs = 60_000,
@@ -31,7 +33,11 @@ export class RateLimitGuard implements CanActivate {
 
     let entry = this.windows.get(key);
     if (!entry || entry.resetAt <= now) {
-      this.prune(now);
+      // Pruning scans the whole map: do it at most once per window, not for every new client.
+      if (now >= this.nextPrune) {
+        this.prune(now);
+        this.nextPrune = now + this.windowMs;
+      }
       entry = { count: 0, resetAt: now + this.windowMs };
       this.windows.set(key, entry);
     }
