@@ -1,9 +1,65 @@
 # Checkout App
 
-Single-product checkout: product page, card + delivery modal, payment summary, final status.
-Backend: NestJS (hexagonal, railway-oriented). Frontend: React + Redux Toolkit.
+Single-product checkout paid by card against a payment gateway sandbox: product page, card and
+delivery modal, payment summary, final status, back to the product with the stock updated.
 
-> Work in progress: this README is extended as the project advances (data model, API docs, coverage, deployment).
+- **Backend** (`backend/`): NestJS + TypeScript, hexagonal architecture, railway-oriented use cases, PostgreSQL.
+- **Frontend** (`frontend/`): React + Redux Toolkit (in progress).
+
+| | URL |
+|---|---|
+| API (Swagger UI at `/docs`) | _not deployed yet_ |
+| Frontend | _not deployed yet_ |
+
+> The deployed URLs will be added here once the deployment is done. Everything below describes what
+> is already in the repository and verified.
+
+## Contents
+
+[Running locally](#running-locally) · [Configuration](#configuration) · [Architecture](#backend-architecture) ·
+[Data model](#data-model) · [API](#api) · [Payment flow](#payment-flow) · [Security](#security) ·
+[Testing and coverage](#testing-and-coverage) · [Deployment](#deployment) · [Decisions and limitations](#decisions-and-limitations)
+
+## Running locally
+
+Requirements: Node.js 22+, Docker.
+
+```bash
+docker compose up -d db              # PostgreSQL on :5432
+cd backend
+cp .env.example .env                 # then fill it in, see Configuration
+npm ci
+npm run db:migrate && npm run db:seed
+npm run start:dev                    # http://localhost:3000, Swagger UI at /docs
+```
+
+Everything in Docker (API image + database; it migrates and seeds on start):
+
+```bash
+docker compose --profile app up --build
+```
+
+## Configuration
+
+Environment variables of the backend (`backend/.env.example` lists the names, never the values):
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `PAYMENT_API_URL` | yes | Gateway base URL (must be `https`, except localhost). Use the URL of the same environment as the keys |
+| `PAYMENT_PUBLIC_KEY` | yes | Public key: reads the contracts the customer must accept |
+| `PAYMENT_PRIVATE_KEY` | yes | Private key: creates and reads payments. Backend only |
+| `PAYMENT_INTEGRITY_SECRET` | yes | Signs each payment request. Backend only |
+| `PAYMENT_EVENTS_SECRET` | no | Reserved for events (webhooks are not used) |
+| `PAYMENT_TIMEOUT_MS` | no | Gateway call timeout, 1000 to 60000 (default 10000) |
+| `ACCESS_KEY_SECRET` | yes | Signs the per-checkout access keys, at least 32 characters (`openssl rand -base64 48`) |
+| `CORS_ORIGIN` | no | The one browser origin allowed to call the API (none if unset) |
+| `TRUST_PROXY` | no | Set behind a proxy or load balancer: number of hops, or `true` |
+| `BASE_FEE_IN_PESOS`, `DELIVERY_FEE_IN_PESOS` | no | Fees added to every payment (defaults 3000 and 8000) |
+| `PORT` | no | Listening port (default 3000) |
+| `RUN_MIGRATIONS`, `SEED_ON_START` | no | Container only: migrate on start (default `true`), insert the demo products (default `false`) |
+
+Invalid or missing values stop the app at startup with a clear message; nothing fails later at request time.
 
 ## Backend architecture
 
@@ -15,10 +71,10 @@ Ports and adapters. Dependencies only point inwards, and an architecture test
 flowchart LR
   HTTP["HTTP controllers<br/>(thin, map DomainError to status)"] --> UC
   subgraph application
-    UC["Use cases<br/>CreateTransaction, Get*"] --> PORTS["Ports<br/>Product / Customer / Transaction /<br/>Delivery repositories, PaymentGateway"]
+    UC["Use cases<br/>CreateTransaction, SyncTransactionStatus,<br/>ResolveStalePending, Get*"] --> PORTS["Ports<br/>Product / Customer / Transaction /<br/>Delivery repositories, PaymentGateway"]
   end
   subgraph domain
-    UC --> DOM["Entities, pricing and stock rules,<br/>DomainError"]
+    UC --> DOM["Entities, pricing and stock rules,<br/>sync rules, DomainError"]
   end
   PORTS -.implemented by.-> DB["Drizzle + PostgreSQL adapters"]
   PORTS -.implemented by.-> GW["HTTP PaymentGateway adapter"]
@@ -35,12 +91,24 @@ domain or application layers; the HTTP layer is the only place that turns an err
 
 ```
 validate command
-  -> transaction with this idempotency key already exists? return it
-  -> product -> stock check -> upsert customer -> amounts (product + base fee + delivery fee)
-  -> reserve stock + create PENDING transaction and delivery (one DB transaction)
-  -> acceptance token -> payment gateway -> store gateway id / status
-                          \__ definitive failure: transaction ERROR, stock released, error returned
-                          \__ ambiguous (timeout, 5xx): stays PENDING, resolved later by reference
+  -> transaction with this idempotency key already exists? same purchase: return it, different: 409
+  -> product -> stock check -> amounts (product + base fee + delivery fee)
+  -> ONE DB transaction: reserve stock + store/update customer + create PENDING transaction and delivery
+  -> payment gateway (with the two accepted tokens) -> verify its answer -> store gateway id / status
+        |__ definitive failure (4xx): transaction ERROR, stock released, error returned
+        |__ ambiguous (timeout, 5xx) or inconsistent answer: stays PENDING, resolved later by reference
+```
+
+`SyncTransactionStatus` (the only place a payment becomes APPROVED, idempotent):
+
+```
+find -> already final? return it untouched
+     -> ask the gateway (by gateway id, or by reference if none was stored)
+     -> verify reference, amount and currency (mismatch: ERROR, never approved)
+     -> APPROVED: approve | DECLINED / VOIDED / ERROR: close it and release the stock
+        PENDING at the gateway: stays PENDING with the stock kept (it may still be charged)
+        unknown to the gateway: count an attempt; after 4 attempts or 15 minutes: ERROR + release
+     gateway unreachable: change nothing, try again on the next sync
 ```
 
 | Error | HTTP |
@@ -52,19 +120,69 @@ validate command
 | `GATEWAY_ERROR` | 502 |
 | `PERSISTENCE_ERROR` | 500 (no details) |
 
-A `DECLINED` payment is a normal result (200 with `status: "DECLINED"`), not an error.
+A `DECLINED` payment is a normal result (201 with `status: "DECLINED"`), not an error.
 
 Use case tests run against in-memory fakes (`backend/test/fakes`), without Nest or a database:
-one test per exit of the railway.
+one test per exit of each railway.
 
-## Payment acceptance
+### Money
 
-The gateway requires the customer to accept two contracts before paying: the merchant terms and the
-personal data authorization. `GET /payment/terms` (use case `GetPaymentTerms`) returns, for each
-one, a token and the link to its text. The frontend shows both with a checkbox each and sends the two
-tokens back in `POST /transactions`; the backend forwards them to the gateway. Tokens expire, so they
-are never cached. If a token has expired the gateway rejects the payment, the transaction ends in
-`ERROR` (stock released) and the client starts a new attempt with a new idempotency key.
+Amounts are whole COP pesos everywhere in the domain and the database (`*_in_pesos`).
+Only the payment gateway adapter converts to the gateway's cents (x100), and it rejects any amount
+that is not a whole number of pesos instead of rounding it.
+
+## Data model
+
+```mermaid
+erDiagram
+  products ||--o{ transactions : "bought in"
+  customers ||--o{ transactions : "makes"
+  transactions ||--|| deliveries : "ships as"
+  products {
+    uuid id PK
+    text name
+    text description
+    int price_in_pesos
+    int stock "CHECK >= 0"
+    text image_url
+  }
+  customers {
+    uuid id PK
+    text email UK
+    text full_name
+    text phone
+  }
+  transactions {
+    uuid id PK
+    text reference UK "the client's idempotency key"
+    uuid product_id FK
+    uuid customer_id FK
+    int quantity "CHECK > 0"
+    int subtotal_in_pesos
+    int base_fee_in_pesos
+    int delivery_fee_in_pesos
+    int total_in_pesos
+    text status "PENDING APPROVED DECLINED VOIDED ERROR"
+    text gateway_transaction_id
+    int sync_attempts
+    timestamptz last_sync_at
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  deliveries {
+    uuid id PK "same value as transaction_id"
+    uuid transaction_id FK,UK
+    text address
+    text city
+    text region
+    text postal_code
+    text status "PENDING CONFIRMED"
+  }
+```
+
+Migrations are in `backend/drizzle/` (Drizzle Kit). The stock of a product already includes the
+units reserved by PENDING payments; a reservation is given back when the payment is declined, voided
+or fails. Products are seeded (`npm run db:seed`, idempotent); there is no endpoint to create them.
 
 ## API
 
@@ -72,60 +190,98 @@ Interactive documentation (Swagger UI) at `/docs`, OpenAPI document at `/docs-js
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/products`, `/products/:id` | Catalog with the stock available now (stale reservations are released first) |
+| GET | `/products`, `/products/:id` | Catalog with the stock available now |
 | GET | `/payment/terms` | The two contracts to accept before paying (token + link each) |
 | POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey` (201 when created, 200 when a retry returns the existing purchase); returns the `accessKey` |
 | GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction. Needs `x-access-key` |
 | GET | `/customers/:id`, `/deliveries/:id` | The customer / delivery of a payment (delivery id = transaction id). Need `x-access-key` |
-| GET | `/health` | Liveness |
+| GET | `/health` | Liveness: the process is up |
+| GET | `/ready` | Readiness: PostgreSQL answers and the schema exists (503 otherwise) |
 
 Controllers are thin: they call one use case and turn its `Result` into a response through
 `respond()`. Responses are built field by field (`responses.ts`), so internal columns never leak.
 A malformed id answers 404 like an unknown one. The HTTP tests mount the real controllers and use
 cases over in-memory adapters (`backend/test/http-app.ts`): no database, no network.
 
-## Security (backend)
+## Payment flow
 
-- **Card data:** the card number and CVC never reach the API. Cards are tokenized in the browser;
-  the request accepts only a `cardToken`. The global `ValidationPipe` runs with `whitelist` and
-  `forbidNonWhitelisted`, so any extra field is a 400 that does not echo the value back, and a token
-  that looks like a card number is rejected by the use case. Tests cover both.
-- **Errors:** `DomainError` is mapped to HTTP in one place with fixed messages. A global filter turns
-  anything unexpected into a generic 500 and neither logs nor returns the raw exception.
-- **Headers and access:** Helmet (HSTS, CSP, nosniff, no `X-Powered-By`), `Cache-Control: no-store`,
-  CORS limited to `CORS_ORIGIN` (none if unset) and a per-IP rate limit.
+1. The browser tokenizes the card with the gateway's public key. **The card number and CVC never reach this API.**
+2. The browser reads `GET /payment/terms` and shows the two contracts; the customer accepts both.
+   The gateway requires both acceptances; their tokens expire, so they are never cached.
+3. `POST /transactions` with the card token, the two acceptance tokens, the customer, the delivery and a
+   fresh `idempotencyKey` (a UUID generated once per checkout attempt). The stock is reserved and the
+   payment starts. The response carries the `accessKey`.
+4. The browser polls `GET /transactions/:id` with that key. While PENDING each call asks the gateway;
+   when it answers APPROVED the transaction is approved and the delivery confirmed. There are no
+   webhooks: the sandbox account is shared.
+5. The browser goes back to the product page, whose stock is already up to date.
+
+If an acceptance token has expired the gateway rejects the payment: the transaction ends in `ERROR`,
+the stock is released and the client starts a new attempt with a new idempotency key.
+
+## Security
+
+- **Card data:** only a client-side card token is accepted. The global `ValidationPipe` runs with
+  `whitelist` and `forbidNonWhitelisted`, so any extra field (a card number, a CVC) is a 400 that does
+  not echo the value back, and a token that looks like a card number is rejected by the use case.
 - **Access to personal data:** creating a payment returns an `accessKey` (`<transactionId>.<HMAC>`,
   signed with `ACCESS_KEY_SECRET`, nothing stored, the same one on a retry). `GET /transactions/:id`,
   `/customers/:id` and `/deliveries/:id` require it in the `x-access-key` header and only return data
   of the purchase it was issued for: a missing or forged key is a 401, a genuine key of another
-  purchase is a 404 identical to a missing record. A delivery has the same id as its transaction.
-  The key is a bearer secret, so the frontend keeps it only with the checkout it belongs to.
-- **Behind a proxy or load balancer:** set `TRUST_PROXY` (number of hops, or `true`). Without it the
-  rate limit sees only the proxy's IP and every user shares one bucket. The app also closes the
-  database pool on SIGTERM (shutdown hooks).
-- **Pending payments:** a PENDING transaction keeps its stock reserved until `SyncTransactionStatus`
-  resolves it. That use case is the only place a payment becomes APPROVED, and it is idempotent.
-  Before approving it checks that the gateway's reference, amount and currency match ours; a mismatch
-  marks the transaction ERROR and releases the stock. While the gateway still says PENDING each sync
-  counts an attempt (at most one per 5 s); after 4 attempts, or 15 minutes, it becomes ERROR and the
-  stock is released. A gateway that cannot be reached changes nothing: the next sync tries again.
-  There is no background job: `GetProducts` and `GetProduct` first run `ResolveStalePending`, which
-  syncs transactions left PENDING for more than 15 minutes (a closed tab), so the stock shown is real.
-  The pure rules live in `backend/src/domain/sync-rules.ts`.
+  purchase is a 404 identical to a missing record. The key is a bearer secret, so the frontend keeps
+  it only with the checkout it belongs to.
+- **Errors:** `DomainError` is mapped to HTTP in one place with fixed messages. A global filter turns
+  anything unexpected into a generic 500 and neither logs nor returns the raw exception. Gateway error
+  messages never include keys, URLs or response bodies.
+- **Headers and abuse:** Helmet (HSTS, CSP, nosniff, no `X-Powered-By`), `Cache-Control: no-store`, CORS
+  limited to `CORS_ORIGIN`, and a per-IP rate limit. Behind a proxy set `TRUST_PROXY`, otherwise every
+  user shares the proxy's bucket.
+- **Secrets:** only in environment variables; the repository holds names, never values. The gateway
+  URL must be `https`, and the adapter never follows redirects with the private key.
+- **Database:** `CHECK` constraints on stock, quantity and statuses; amounts and stock updates are
+  atomic (`UPDATE ... WHERE stock >= qty`).
 
-## Money
+## Testing and coverage
 
-Amounts are whole COP pesos everywhere in the domain and the database (`*_in_pesos`).
-Only the payment gateway adapter converts to the gateway's cents (x100), and it rejects any amount
-that is not a whole number of pesos instead of rounding it.
+| Suite | What | Command |
+|---|---|---|
+| Unit and integration | 246 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
-## Running locally
+Backend coverage (Jest, enforced at 80% in `jest.config.ts` and in CI):
 
-```bash
-docker compose up -d db        # PostgreSQL
-cd backend
-cp .env.example .env           # fill DATABASE_URL and the PAYMENT_* values
-npm ci
-npm run db:migrate && npm run db:seed
-npm run test:cov
-```
+| Statements | Branches | Functions | Lines |
+|---|---|---|---|
+| 100% | 94.94% | 100% | 100% |
+
+Also in CI on every pull request: lint, type check (including tests), build, and the frontend build.
+The tests need PostgreSQL (`DATABASE_URL`); they create and migrate a separate `<database>_test` database.
+
+## Deployment
+
+The backend is one Docker image (`backend/Dockerfile`), configured only through environment
+variables, so it runs on any provider. It does not depend on a specific cloud.
+
+1. Provide a PostgreSQL database and set the variables in [Configuration](#configuration).
+2. Start the image. By default its entrypoint applies the migrations first (`RUN_MIGRATIONS=false` if
+   you run `node dist/infrastructure/persistence/migrate.js` as a separate release step instead) and,
+   with `SEED_ON_START=true`, inserts the demo products if missing.
+3. Check `GET /ready`; the image also declares a Docker `HEALTHCHECK` on it.
+4. Serve it over HTTPS (load balancer, CDN or reverse proxy) and set `TRUST_PROXY` and `CORS_ORIGIN`.
+
+The image was built and run for real against an empty database: it migrated, seeded, answered
+`/ready`, ran as a non-root user and reported `healthy`.
+
+## Decisions and limitations
+
+- **Stock is reserved when the payment is created**, not when it is approved, so a payment is never
+  started for a unit that is no longer there. A reservation that never gets paid is released when the
+  gateway reports it failed, or when the gateway has no such payment after 4 checks or 15 minutes.
+- **A payment the gateway still reports as PENDING never releases its stock**, however long it takes: it
+  may still be charged. The cost is that such a payment would hold its units until resolved.
+- **Stale reservations are reconciled lazily, in the background.** Product reads kick off
+  `ResolveStalePending` (at most once a minute, never waiting on it); there is no scheduler.
+- **No webhooks**; the browser polls. The sandbox account is shared between candidates.
+- **The rate limiter keeps its counters in memory**, so the limit is per instance. Use a shared store
+  before running several instances.
+- **Idempotency key reuse** with a different product, quantity or customer is refused with 409.
