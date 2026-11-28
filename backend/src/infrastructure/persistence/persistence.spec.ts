@@ -4,7 +4,7 @@ import type { Db } from './database';
 import { DrizzleCustomerRepository } from './customer.repository';
 import { DrizzleDeliveryRepository } from './delivery.repository';
 import { DrizzleProductRepository } from './product.repository';
-import { products } from './schema';
+import { products, transactions } from './schema';
 import { seedProducts } from './seed-data';
 import { DrizzleTransactionRepository } from './transaction.repository';
 
@@ -111,13 +111,75 @@ describe('CustomerRepository', () => {
   });
 });
 
+const stockOf = async (id: string) =>
+  (await productRepo.findById(id))._unsafeUnwrap().stock;
+
 describe('TransactionRepository', () => {
-  it('creates a PENDING transaction with its delivery', async () => {
-    const tx = await newTx(seedProducts[1].id, 1, 'ref-create');
+  it('create reserves stock and stores a PENDING transaction with its delivery', async () => {
+    const before = await stockOf(seedProducts[1].id);
+    const tx = await newTx(seedProducts[1].id, 2, 'ref-create');
     expect(tx.status).toBe('PENDING');
+    expect(await stockOf(seedProducts[1].id)).toBe(before - 2);
     expect((await txRepo.findById(tx.id))._unsafeUnwrap().reference).toBe(
       'ref-create',
     );
+  });
+  it('create fails with OUT_OF_STOCK and leaves nothing behind', async () => {
+    const productId = seedProducts[3].id;
+    const before = await stockOf(productId);
+    const count = async () => (await db.select().from(transactions)).length;
+    const txsBefore = await count();
+    await expect(newTx(productId, before + 1, 'ref-oos')).rejects.toBeDefined();
+    expect(await stockOf(productId)).toBe(before);
+    expect(await count()).toBe(txsBefore);
+    const customer = (
+      await customerRepo.upsertByEmail({
+        email: 'a@b.co',
+        fullName: 'Ana',
+        phone: '300',
+      })
+    )._unsafeUnwrap();
+    const err = (
+      await txRepo.create(
+        {
+          reference: 'ref-oos-2',
+          productId,
+          customerId: customer.id,
+          quantity: before + 1,
+          subtotalInPesos: 1,
+          baseFeeInPesos: 1,
+          deliveryFeeInPesos: 1,
+          totalInPesos: 3,
+        },
+        delivery,
+      )
+    )._unsafeUnwrapErr();
+    expect(err).toEqual({ type: 'OUT_OF_STOCK', productId });
+  });
+  it('create fails with NOT_FOUND for an unknown product', async () => {
+    const customer = (
+      await customerRepo.upsertByEmail({
+        email: 'a@b.co',
+        fullName: 'Ana',
+        phone: '300',
+      })
+    )._unsafeUnwrap();
+    const err = (
+      await txRepo.create(
+        {
+          reference: 'ref-nop',
+          productId: MISSING,
+          customerId: customer.id,
+          quantity: 1,
+          subtotalInPesos: 1,
+          baseFeeInPesos: 1,
+          deliveryFeeInPesos: 1,
+          totalInPesos: 3,
+        },
+        delivery,
+      )
+    )._unsafeUnwrapErr();
+    expect(err).toEqual({ type: 'NOT_FOUND', entity: 'Product', id: MISSING });
   });
   it('returns NOT_FOUND for unknown transaction', async () => {
     expect((await txRepo.findById(MISSING))._unsafeUnwrapErr().type).toBe(
@@ -130,61 +192,91 @@ describe('TransactionRepository', () => {
       'NOT_FOUND',
     );
   });
-  it('updates status and gateway id', async () => {
-    const tx = await newTx(seedProducts[1].id, 1, 'ref-status');
+  it('updateStatus keeps the reservation while PENDING and stores the gateway id', async () => {
+    const before = await stockOf(seedProducts[1].id);
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-pending');
     const updated = (
-      await txRepo.updateStatus(tx.id, 'DECLINED', 'gw-1')
+      await txRepo.updateStatus(tx.id, 'PENDING', 'gw-0')
     )._unsafeUnwrap();
     expect(updated).toMatchObject({
-      status: 'DECLINED',
-      gatewayTransactionId: 'gw-1',
+      status: 'PENDING',
+      gatewayTransactionId: 'gw-0',
     });
-    expect(
-      (await txRepo.updateStatus(tx.id, 'VOIDED'))._unsafeUnwrap()
-        .gatewayTransactionId,
-    ).toBe('gw-1');
+    expect(await stockOf(seedProducts[1].id)).toBe(before - 1);
   });
-  it('approve decrements stock once and confirms the delivery (idempotent)', async () => {
+  it.each(['DECLINED', 'VOIDED', 'ERROR'] as const)(
+    '%s releases the reserved stock exactly once and is final',
+    async (status) => {
+      const before = await stockOf(seedProducts[1].id);
+      const tx = await newTx(seedProducts[1].id, 2, `ref-${status}`);
+      expect(
+        (await txRepo.updateStatus(tx.id, status, 'gw-1'))._unsafeUnwrap(),
+      ).toMatchObject({ status, gatewayTransactionId: 'gw-1' });
+      expect(await stockOf(seedProducts[1].id)).toBe(before);
+      // a second change never overwrites a final status nor releases again
+      expect(
+        (await txRepo.updateStatus(tx.id, 'ERROR'))._unsafeUnwrap().status,
+      ).toBe(status);
+      expect(
+        (await txRepo.updateStatus(tx.id, 'APPROVED', 'gw-2'))._unsafeUnwrap(),
+      ).toMatchObject({ status, gatewayTransactionId: 'gw-1' });
+      expect(await stockOf(seedProducts[1].id)).toBe(before);
+    },
+  );
+  it('approve confirms the delivery without touching stock (idempotent)', async () => {
     const tx = await newTx(seedProducts[2].id, 2, 'ref-approve');
+    const reserved = await stockOf(seedProducts[2].id);
     expect((await txRepo.approve(tx.id))._unsafeUnwrap().status).toBe(
       'APPROVED',
     );
     expect((await txRepo.approve(tx.id))._unsafeUnwrap().status).toBe(
       'APPROVED',
     );
-    expect(
-      (await productRepo.findById(seedProducts[2].id))._unsafeUnwrap().stock,
-    ).toBe(seedProducts[2].stock - 2);
-  });
-  it('approve fails with OUT_OF_STOCK and leaves everything untouched', async () => {
-    const tx = await newTx(
-      seedProducts[3].id,
-      seedProducts[3].stock + 1,
-      'ref-oos',
-    );
-    expect((await txRepo.approve(tx.id))._unsafeUnwrapErr()).toEqual({
-      type: 'OUT_OF_STOCK',
-      productId: seedProducts[3].id,
+    expect(await stockOf(seedProducts[2].id)).toBe(reserved);
+    const row = await db.query.deliveries.findFirst({
+      where: (d, { eq }) => eq(d.transactionId, tx.id),
     });
-    expect((await txRepo.findById(tx.id))._unsafeUnwrap().status).toBe(
-      'PENDING',
-    );
-    expect(
-      (await productRepo.findById(seedProducts[3].id))._unsafeUnwrap().stock,
-    ).toBe(seedProducts[3].stock);
+    expect(row?.status).toBe('CONFIRMED');
   });
-  it('approve is a no-op on a non-PENDING transaction (no stock change)', async () => {
+  it('approve is a no-op on a non-PENDING transaction (stock stays released)', async () => {
+    const before = await stockOf(seedProducts[1].id);
     const tx = await newTx(seedProducts[1].id, 1, 'ref-declined');
     await txRepo.updateStatus(tx.id, 'DECLINED');
-    const before = (
-      await productRepo.findById(seedProducts[1].id)
-    )._unsafeUnwrap().stock;
     expect((await txRepo.approve(tx.id))._unsafeUnwrap().status).toBe(
       'DECLINED',
     );
-    expect(
-      (await productRepo.findById(seedProducts[1].id))._unsafeUnwrap().stock,
-    ).toBe(before);
+    expect(await stockOf(seedProducts[1].id)).toBe(before);
+  });
+  it('concurrent creates for the last unit: exactly one reserves it', async () => {
+    const productId = seedProducts[3].id;
+    const stock = await stockOf(productId);
+    const customer = (
+      await customerRepo.upsertByEmail({
+        email: 'a@b.co',
+        fullName: 'Ana',
+        phone: '300',
+      })
+    )._unsafeUnwrap();
+    const attempt = (reference: string) =>
+      txRepo.create(
+        {
+          reference,
+          productId,
+          customerId: customer.id,
+          quantity: stock,
+          subtotalInPesos: 1,
+          baseFeeInPesos: 1,
+          deliveryFeeInPesos: 1,
+          totalInPesos: 3,
+        },
+        delivery,
+      );
+    const results = await Promise.all([attempt('race-1'), attempt('race-2')]);
+    expect(results.filter((r) => r.isOk())).toHaveLength(1);
+    expect(results.find((r) => r.isErr())?._unsafeUnwrapErr().type).toBe(
+      'OUT_OF_STOCK',
+    );
+    expect(await stockOf(productId)).toBe(0);
   });
   it('the database refuses negative stock', async () => {
     await expect(
@@ -194,9 +286,11 @@ describe('TransactionRepository', () => {
         .where(eq(products.id, seedProducts[1].id)),
     ).rejects.toBeDefined();
   });
-  it('rejects duplicate references', async () => {
+  it('rejects duplicate references and does not keep the reservation', async () => {
     await newTx(seedProducts[1].id, 1, 'ref-dup');
+    const before = await stockOf(seedProducts[1].id);
     await expect(newTx(seedProducts[1].id, 1, 'ref-dup')).rejects.toBeDefined();
+    expect(await stockOf(seedProducts[1].id)).toBe(before);
   });
 });
 

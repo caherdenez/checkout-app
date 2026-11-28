@@ -28,18 +28,22 @@ export interface DeliveryRepository {
 }
 
 export interface TransactionRepository {
+  /**
+   * One DB transaction: reserves stock (UPDATE ... WHERE stock >= qty), creates the PENDING
+   * transaction and its delivery. OUT_OF_STOCK / NOT_FOUND (product) leave nothing behind.
+   */
   create(data: NewTransaction, delivery: DeliveryData): Res<Transaction>;
   findById(id: string): Res<Transaction>;
+  /**
+   * PENDING -> `status` only; final rows are returned untouched. DECLINED/VOIDED/ERROR release
+   * the reserved stock in the same DB transaction, exactly once.
+   */
   updateStatus(
     id: string,
     status: TransactionStatus,
     gatewayTransactionId?: string,
   ): Res<Transaction>;
-  /**
-   * One DB transaction: status -> APPROVED, atomic conditional stock decrement
-   * (WHERE stock >= qty ... RETURNING), delivery confirmed.
-   * Fails with OUT_OF_STOCK when the decrement affects no row.
-   */
+  /** PENDING -> APPROVED and delivery CONFIRMED. Stock was reserved by create(). Idempotent. */
   approve(id: string): Res<Transaction>;
 }
 
