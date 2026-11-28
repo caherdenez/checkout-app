@@ -4,6 +4,7 @@ import {
   configureApp,
   parseTrustProxy,
 } from './infrastructure/http/configure-app';
+import { setupSwagger } from './infrastructure/http/setup-swagger';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -11,6 +12,7 @@ async function bootstrap() {
     corsOrigin: process.env.CORS_ORIGIN,
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   });
+  setupSwagger(app);
   await app.listen(process.env.PORT ?? 3000);
 }
 void bootstrap();
