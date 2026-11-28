@@ -30,11 +30,11 @@ const config: Config = {
     'src/**/*.ts',
     '!src/main.ts',
     '!src/**/*.module.ts',
+    '!src/application/ports/**',
     '!src/infrastructure/persistence/{schema,seed}.ts',
   ],
   coverageThreshold: {
-    // shortcut: branches 75 only because of the sample AppController's decorator metadata; restore 80 in B1 when it is removed
-    global: { branches: 75, functions: 80, lines: 80, statements: 80 },
+    global: { branches: 80, functions: 80, lines: 80, statements: 80 },
   },
   coverageDirectory: './coverage',
   testEnvironment: 'node',
