@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAppDispatch, useAppSelector } from '../../app/hooks'
 import { resetCheckout, saveForm } from './checkoutSlice'
 import CheckoutModal, { type FormResult } from './CheckoutModal'
+import SummaryModal from './SummaryModal'
 
 /**
  * Steps 2 and 3, over the product page. What must not outlive the page (the card token and the
@@ -23,7 +24,6 @@ export default function CheckoutFlow() {
       />
     )
   }
-  // Step 3 (the summary) is built next; until then show which card was secured.
-  if (step === 'summary' && secured) return <p>Summary for the {secured.brand} card ending {secured.last4}</p>
+  if (step === 'summary' && secured) return <SummaryModal secured={secured} />
   return null
 }
