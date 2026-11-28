@@ -25,7 +25,19 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/checkout
       SEED_ON_START: 'true'
+      CORS_ORIGIN: http://localhost:8080 # the web service below
     ports:
       - '3000:3000'
+  web:
+    profiles: ['app']
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:3000
+        # public values only; set them in your shell or a root .env file
+        VITE_PAYMENT_API_URL: ${VITE_PAYMENT_API_URL:-}
+        VITE_PAYMENT_PUBLIC_KEY: ${VITE_PAYMENT_PUBLIC_KEY:-}
+    ports:
+      - '8080:8080'
 volumes:
   pgdata:

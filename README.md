@@ -4,7 +4,7 @@ Single-product checkout paid by card against a payment gateway sandbox: product 
 delivery modal, payment summary, final status, back to the product with the stock updated.
 
 - **Backend** (`backend/`): NestJS + TypeScript, hexagonal architecture, railway-oriented use cases, PostgreSQL.
-- **Frontend** (`frontend/`): React + Redux Toolkit (in progress).
+- **Frontend** (`frontend/`): React + Vite + TypeScript, Redux Toolkit + RTK Query, CSS Modules. Mobile first.
 
 | | URL |
 |---|---|
@@ -16,7 +16,7 @@ delivery modal, payment summary, final status, back to the product with the stoc
 
 ## Contents
 
-[Running locally](#running-locally) · [Configuration](#configuration) · [Architecture](#backend-architecture) ·
+[Running locally](#running-locally) · [Configuration](#configuration) · [Architecture](#backend-architecture) · [Frontend](#frontend) ·
 [Data model](#data-model) · [API](#api) · [Payment flow](#payment-flow) · [Security](#security) ·
 [Testing and coverage](#testing-and-coverage) · [Deployment](#deployment) · [Decisions and limitations](#decisions-and-limitations)
 
@@ -33,10 +33,20 @@ npm run db:migrate && npm run db:seed
 npm run start:dev                    # http://localhost:3000, Swagger UI at /docs
 ```
 
-Everything in Docker (API image + database; it migrates and seeds on start):
+The frontend (second terminal; `frontend/.env.example` lists its three variables):
 
 ```bash
-docker compose --profile app up --build
+cd frontend
+cp .env.example .env.local           # VITE_API_URL, VITE_PAYMENT_API_URL, VITE_PAYMENT_PUBLIC_KEY (public values only)
+npm ci
+npm run dev                          # http://localhost:5173 (set CORS_ORIGIN=http://localhost:5173 in the backend)
+```
+
+Everything in Docker (database, API image and static site; the API migrates and seeds on start):
+
+```bash
+export VITE_PAYMENT_API_URL=<gateway url> VITE_PAYMENT_PUBLIC_KEY=<public key>   # compiled into the site
+docker compose --profile app up --build  # site on http://localhost:8080, API on :3000
 ```
 
 ## Configuration
@@ -130,6 +140,24 @@ one test per exit of each railway.
 Amounts are whole COP pesos everywhere in the domain and the database (`*_in_pesos`).
 Only the payment gateway adapter converts to the gateway's cents (x100), and it rejects any amount
 that is not a whole number of pesos instead of rounding it.
+
+## Frontend
+
+Five screens: **1** product (price, description and units left) -> **2** card and delivery in a dialog
+over a dimmed backdrop -> **3** summary in a sheet over the backdrop -> **4** final status ->
+**5** product again with the stock updated. Details in [frontend/README.md](frontend/README.md).
+
+- **State:** Redux Toolkit holds the checkout (step, product, contact and delivery data, idempotency
+  key, transaction id, access key) and `redux-persist` saves it through a whitelist, so a reload
+  continues where the customer was. RTK Query holds the server data; the acceptance terms are never cached.
+- **Card data:** Visa and Mastercard are detected while typing and the card is validated in the browser
+  (Luhn, expiry valid through the last day of the month, CVC). The card number and CVC live only in the form's
+  state and go only to the payment gateway, with the public key, to obtain a token; the backend receives the token.
+- **Payment:** the summary shows the amounts from `GET /quote`, the same ones the payment is created with.
+  Paying sends the card token and both accepted contract tokens with a per-attempt idempotency key. The
+  status page polls every 3 s until the payment is resolved, then refreshes the products and returns to the store.
+- **Layout:** mobile first (375 px base), one product column on a phone, two on a tablet, three on a desktop;
+  44 px touch targets, fixed-ratio image boxes, no horizontal overflow.
 
 ## Data model
 
@@ -246,15 +274,21 @@ the stock is released and the client starts a new attempt with a new idempotency
 | Suite | What | Command |
 |---|---|---|
 | Unit and integration | 246 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| Frontend | 156 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
-Backend coverage (Jest, enforced at 80% in `jest.config.ts` and in CI):
+Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
 
-| Statements | Branches | Functions | Lines |
-|---|---|---|---|
-| 100% | 94.94% | 100% | 100% |
+| | Statements | Branches | Functions | Lines |
+|---|---|---|---|---|
+| Backend | 100% | 94.94% | 100% | 100% |
+| Frontend | 98.37% | 99.54% | 98.95% | 99.42% |
 
-Also in CI on every pull request: lint, type check (including tests), build, and the frontend build.
+The whole payment flow was also run by hand in a browser (375 px viewport) against the real backend,
+the database and the gateway sandbox: an approved payment (stock down, delivery confirmed), a declined
+one (stock returned) and a reload in the middle of the flow.
+
+Also in CI on every pull request: lint, type check (including tests), build, and the frontend tests, lint and build.
 The tests need PostgreSQL (`DATABASE_URL`); they create and migrate a separate `<database>_test` database.
 
 ## Deployment
@@ -269,7 +303,11 @@ variables, so it runs on any provider. It does not depend on a specific cloud.
 3. Check `GET /ready`; the image also declares a Docker `HEALTHCHECK` on it.
 4. Serve it over HTTPS (load balancer, CDN or reverse proxy) and set `TRUST_PROXY` and `CORS_ORIGIN`.
 
-The image was built and run for real against an empty database: it migrated, seeded, answered
+The frontend is a static site (`frontend/Dockerfile`: build, then nginx as a non-root user) with a
+strict Content Security Policy, HSTS, `nosniff`, `frame-ancestors 'none'` and long caching for hashed assets.
+The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the API at the site's origin.
+
+The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
 
 ## Decisions and limitations
