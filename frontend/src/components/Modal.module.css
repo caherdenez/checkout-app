@@ -1,0 +1,43 @@
+/* The backdrop: a dim layer over the page, the content slides up as a sheet on a phone. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(16, 24, 40, 0.6);
+}
+
+.sheet {
+  width: 100%;
+  max-height: 94dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space);
+  background: var(--color-surface);
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -8px 32px rgba(16, 24, 40, 0.25);
+}
+
+.sheet:focus {
+  outline: none;
+}
+
+.title {
+  margin: 0 0 var(--space);
+  font-size: 1.25rem;
+}
+
+@media (min-width: 600px) {
+  .backdrop {
+    align-items: center;
+  }
+
+  .sheet {
+    max-width: 520px;
+    max-height: 90dvh;
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+}

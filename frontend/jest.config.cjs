@@ -32,5 +32,7 @@ module.exports = {
   ],
   coverageThreshold: {
     global: { statements: 80, branches: 80, functions: 80, lines: 80 },
+    // The card validation is the part of the brief that must be airtight.
+    './src/lib/card.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
   },
 };
