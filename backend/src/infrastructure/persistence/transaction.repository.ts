@@ -64,7 +64,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
    */
   updateStatus(
     id: string,
-    status: TransactionStatus,
+    status: Exclude<TransactionStatus, 'APPROVED'>,
     gatewayTransactionId?: string,
   ) {
     return run(() =>

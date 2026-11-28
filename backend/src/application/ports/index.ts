@@ -35,7 +35,7 @@ export interface TransactionRepository {
   create(data: NewTransaction, delivery: DeliveryData): Res<Transaction>;
   findById(id: string): Res<Transaction>;
   /**
-   * PENDING -> `status` only; final rows are returned untouched. DECLINED/VOIDED/ERROR release
+   * PENDING -> `status` (never APPROVED: use approve()) only; final rows are returned untouched. DECLINED/VOIDED/ERROR release
    * the reserved stock in the same DB transaction, exactly once.
    */
   updateStatus(

@@ -218,7 +218,13 @@ describe('TransactionRepository', () => {
         (await txRepo.updateStatus(tx.id, 'ERROR'))._unsafeUnwrap().status,
       ).toBe(status);
       expect(
-        (await txRepo.updateStatus(tx.id, 'APPROVED', 'gw-2'))._unsafeUnwrap(),
+        (
+          await txRepo.updateStatus(
+            tx.id,
+            status === 'VOIDED' ? 'DECLINED' : 'VOIDED',
+            'gw-2',
+          )
+        )._unsafeUnwrap(),
       ).toMatchObject({ status, gatewayTransactionId: 'gw-1' });
       expect(await stockOf(seedProducts[1].id)).toBe(before);
     },
