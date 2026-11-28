@@ -46,16 +46,16 @@ export interface TransactionRepository {
 export interface GatewayTransaction {
   gatewayTransactionId: string;
   status: TransactionStatus;
-  amountInCents: number;
+  amountInPesos: number;
 }
 
 export interface PaymentGateway {
   /** Fresh token per transaction: they expire, never cache. */
   getAcceptanceToken(): Res<string>;
-  /** The adapter computes the integrity signature. */
+  /** Amounts are whole COP pesos; the adapter converts to the gateway's cents (x100) and computes the integrity signature. */
   createTransaction(input: {
     reference: string;
-    amountInCents: number;
+    amountInPesos: number;
     currency: string;
     customerEmail: string;
     cardToken: string;

@@ -6,7 +6,7 @@ const product: Product = {
   id: 'p1',
   name: 'n',
   description: 'd',
-  priceInCents: 1000,
+  priceInPesos: 1000,
   stock: 3,
   imageUrl: 'u',
 };
@@ -61,14 +61,14 @@ describe('calculateAmounts', () => {
   it('adds base fee and delivery fee to the subtotal', () => {
     expect(
       calculateAmounts(1000, 2, {
-        baseFeeInCents: 300,
-        deliveryFeeInCents: 500,
+        baseFeeInPesos: 300,
+        deliveryFeeInPesos: 500,
       }),
     ).toEqual({
-      subtotalInCents: 2000,
-      baseFeeInCents: 300,
-      deliveryFeeInCents: 500,
-      totalInCents: 2800,
+      subtotalInPesos: 2000,
+      baseFeeInPesos: 300,
+      deliveryFeeInPesos: 500,
+      totalInPesos: 2800,
     });
   });
 });
