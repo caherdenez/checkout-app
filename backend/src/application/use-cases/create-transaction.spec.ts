@@ -117,6 +117,33 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(5);
   });
 
+  it.each([
+    ['another amount', { amountInPesos: 1 }],
+    ['another currency', { currency: 'USD' }],
+    ['another reference', { reference: 'someone-else' }],
+  ])(
+    'an inconsistent gateway answer (%s) closes nothing: stays PENDING with the stock reserved',
+    async (_name, over) => {
+      const { useCase, gateway, world, stock } = setup();
+      gateway.create = (i) =>
+        okAsync({
+          gatewayTransactionId: 'gw-x',
+          reference: i.reference,
+          status: 'DECLINED', // would release the stock if it were trusted
+          amountInPesos: i.amountInPesos,
+          currency: 'COP',
+          ...over,
+        });
+      const tx = (await useCase.execute(command()))._unsafeUnwrap();
+      expect(tx).toMatchObject({
+        status: 'PENDING',
+        gatewayTransactionId: null,
+      });
+      expect([...world.transactions.values()][0].status).toBe('PENDING');
+      expect(stock()).toBe(3);
+    },
+  );
+
   it('a retry with the same idempotency key returns the same transaction without charging again', async () => {
     const { useCase, gateway, stock } = setup();
     const first = (await useCase.execute(command()))._unsafeUnwrap();

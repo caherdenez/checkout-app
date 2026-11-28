@@ -1,6 +1,7 @@
 import { errAsync, okAsync, type ResultAsync } from 'neverthrow';
 import type { Fees } from '../../domain/pricing';
 import { calculateAmounts, ensureStock } from '../../domain/pricing';
+import { verifyGatewayTransaction } from '../../domain/sync-rules';
 import type { Transaction } from '../../domain/entities';
 import type { DomainError } from '../../domain/errors';
 import type {
@@ -88,12 +89,19 @@ export class CreateTransaction {
           acceptanceToken: v.acceptanceToken,
           personalDataAuthToken: v.personalDataAuthToken,
         })
-        // Only SyncTransactionStatus approves: an immediate APPROVED is stored as PENDING + gateway id.
+        // The answer must describe THIS payment before it is allowed to close the transaction and
+        // release stock. An inconsistent one is not trusted: the payment may exist, so it stays
+        // PENDING and SyncTransactionStatus (which verifies too) resolves it by reference.
         .andThen((gw) =>
-          this.transactions.updateStatus(
-            tx.id,
-            gw.status === 'APPROVED' ? 'PENDING' : gw.status,
-            gw.gatewayTransactionId,
+          verifyGatewayTransaction(tx, gw, CURRENCY).match(
+            // Only SyncTransactionStatus approves: an immediate APPROVED is stored as PENDING + gateway id.
+            (verified) =>
+              this.transactions.updateStatus(
+                tx.id,
+                verified.status === 'APPROVED' ? 'PENDING' : verified.status,
+                verified.gatewayTransactionId,
+              ),
+            () => okAsync(tx),
           ),
         )
         .orElse((error) => this.compensate(tx, error))
