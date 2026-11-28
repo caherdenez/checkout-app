@@ -49,14 +49,20 @@ export interface TransactionRepository {
 
 export interface GatewayTransaction {
   gatewayTransactionId: string;
+  reference: string;
   status: TransactionStatus;
   amountInPesos: number;
+  currency: string;
 }
 
 export interface PaymentGateway {
   /** Fresh token per transaction: they expire, never cache. */
   getAcceptanceToken(): Res<string>;
-  /** Amounts are whole COP pesos; the adapter converts to the gateway's cents (x100) and computes the integrity signature. */
+  /**
+   * Amounts are whole COP pesos; the adapter converts to the gateway's cents (x100), signs the
+   * request and never sees card data (only the client-side card token).
+   * GATEWAY_ERROR.ambiguous = true means the payment may exist: look it up by reference.
+   */
   createTransaction(input: {
     reference: string;
     amountInPesos: number;
@@ -66,6 +72,8 @@ export interface PaymentGateway {
     acceptanceToken: string;
   }): Res<GatewayTransaction>;
   getTransaction(gatewayTransactionId: string): Res<GatewayTransaction>;
+  /** null when the gateway has no transaction for that reference. */
+  findByReference(reference: string): Res<GatewayTransaction | null>;
 }
 
 export const PRODUCT_REPOSITORY = Symbol('ProductRepository');
