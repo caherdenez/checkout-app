@@ -44,9 +44,29 @@ export class CreateTransaction {
       this.transactions
         .findByReference(valid.idempotencyKey)
         .andThen((existing) =>
-          existing ? okAsync(existing) : this.place(valid),
+          existing
+            ? okAsync(existing)
+            : this.place(valid).orElse((error) =>
+                this.existingOnConflict(valid.idempotencyKey, error),
+              ),
         ),
     );
+  }
+
+  /**
+   * Two requests with the same key can both miss the lookup; the unique reference then rejects the
+   * second one. That is not a failure of the purchase: it exists, so return it. The stock the
+   * failed attempt reserved was rolled back with its database transaction.
+   */
+  private existingOnConflict(
+    reference: string,
+    error: DomainError,
+  ): ResultAsync<Transaction, DomainError> {
+    return error.type === 'PERSISTENCE_ERROR'
+      ? this.transactions
+          .findByReference(reference)
+          .andThen((found) => (found ? okAsync(found) : errAsync(error)))
+      : errAsync(error);
   }
 
   private place(v: Valid): ResultAsync<Transaction, DomainError> {

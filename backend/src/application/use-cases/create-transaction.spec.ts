@@ -153,6 +153,30 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(3);
   });
 
+  it('two simultaneous requests with the same key: one purchase, both get it, no error', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    const [a, b] = await Promise.all([
+      useCase.execute(command()),
+      useCase.execute(command()),
+    ]);
+    expect(a._unsafeUnwrap().id).toBe(b._unsafeUnwrap().id);
+    expect(world.transactions.size).toBe(1);
+    expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
+    expect(stock()).toBe(3);
+  });
+
+  it('a persistence failure that is not a duplicate key still surfaces', async () => {
+    const { useCase, transactions, world } = setup();
+    transactions.create = (() =>
+      errAsync(
+        DomainError.persistence(),
+      )) as unknown as typeof transactions.create;
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
+      type: 'PERSISTENCE_ERROR',
+    });
+    expect(world.transactions.size).toBe(0);
+  });
+
   it('invalid command: fails before touching anything', async () => {
     const { useCase, gateway, world } = setup();
     expect(
@@ -236,14 +260,31 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(3);
   });
 
-  it('persistence failing after the gateway answered: error propagates, transaction stays PENDING', async () => {
+  it('persistence failing after the gateway answered: the purchase exists, so it is returned as PENDING for the sync to resolve', async () => {
     const { useCase, transactions, world, stock } = setup();
     transactions.failUpdateStatus = true;
-    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
-      type: 'PERSISTENCE_ERROR',
+    expect((await useCase.execute(command()))._unsafeUnwrap()).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: null,
     });
     expect([...world.transactions.values()][0].status).toBe('PENDING');
     expect(stock()).toBe(3);
+  });
+
+  it('database fully down after the charge: the error surfaces', async () => {
+    const { useCase, transactions } = setup();
+    transactions.failUpdateStatus = true;
+    transactions.findByReference = ((ref: string) => {
+      // first lookup (idempotency) works; the one after the failure does not
+      transactions.findByReference = (() =>
+        errAsync(
+          DomainError.persistence(),
+        )) as unknown as typeof transactions.findByReference;
+      return okAsync(null);
+    }) as unknown as typeof transactions.findByReference;
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
+      type: 'PERSISTENCE_ERROR',
+    });
   });
 });
 
