@@ -10,6 +10,8 @@ import {
 } from '../src/application/use-cases/queries';
 import { ResolveStalePending } from '../src/application/use-cases/resolve-stale-pending';
 import { SyncTransactionStatus } from '../src/application/use-cases/sync-transaction-status';
+import { AccessKeyGuard } from '../src/infrastructure/http/access-key.guard';
+import { AccessKeys } from '../src/infrastructure/http/access-keys';
 import { configureApp } from '../src/infrastructure/http/configure-app';
 import { HTTP_CONTROLLERS } from '../src/infrastructure/http/http.module';
 import { setupSwagger } from '../src/infrastructure/http/setup-swagger';
@@ -22,6 +24,7 @@ import {
   World,
 } from './fakes/in-memory';
 
+export const ACCESS_SECRET = 'test-access-key-secret-0123456789abcdef';
 export const PRODUCT_ID = '11111111-1111-4111-8111-111111111111';
 
 /**
@@ -52,11 +55,13 @@ export async function createHttpApp(): Promise<{
   const moduleRef = await Test.createTestingModule({
     controllers: HTTP_CONTROLLERS,
     providers: [
+      { provide: AccessKeys, useValue: new AccessKeys(ACCESS_SECRET) },
+      AccessKeyGuard,
       { provide: GetProducts, useValue: new GetProducts(products, stale) },
       { provide: GetProduct, useValue: new GetProduct(products, stale) },
       {
         provide: GetCustomer,
-        useValue: new GetCustomer(new FakeCustomers(world)),
+        useValue: new GetCustomer(new FakeCustomers(world), transactions),
       },
       {
         provide: GetDelivery,

@@ -32,6 +32,25 @@ world.customers.set('c1', {
   fullName: 'Ana',
   phone: '300',
 });
+const purchase = (id: string, customerId: string) => ({
+  id,
+  reference: `ref-${id}`,
+  productId: 'p1',
+  customerId,
+  quantity: 1,
+  subtotalInPesos: 1,
+  baseFeeInPesos: 1,
+  deliveryFeeInPesos: 1,
+  totalInPesos: 3,
+  status: 'PENDING' as const,
+  gatewayTransactionId: null,
+  syncAttempts: 0,
+  lastSyncAt: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+});
+world.transactions.set('t1', purchase('t1', 'c1'));
+world.transactions.set('t2', purchase('t2', 'c2'));
 world.deliveries.set('d1', {
   id: 'd1',
   transactionId: 't1',
@@ -136,29 +155,33 @@ describe('query use cases', () => {
         .id,
     ).toBe('p1');
   });
-  it('GetCustomer', async () => {
-    expect(
-      (
-        await new GetCustomer(new FakeCustomers(world)).execute('c1')
-      )._unsafeUnwrap().email,
-    ).toBe('a@b.co');
-    expect(
-      (
-        await new GetCustomer(new FakeCustomers(world)).execute('x')
-      )._unsafeUnwrapErr().type,
-    ).toBe('NOT_FOUND');
+  it('GetCustomer returns the customer only to the holder of that purchase', async () => {
+    const customers = new FakeCustomers(world);
+    const transactions = new FakeTransactions(world);
+    const use = new GetCustomer(customers, transactions);
+    expect((await use.execute('c1', 't1'))._unsafeUnwrap().email).toBe(
+      'a@b.co',
+    );
+    // a valid purchase of someone else, an unknown purchase and an unknown customer all look the same
+    expect((await use.execute('c1', 't2'))._unsafeUnwrapErr().type).toBe(
+      'NOT_FOUND',
+    );
+    expect((await use.execute('c1', 'nope'))._unsafeUnwrapErr().type).toBe(
+      'NOT_FOUND',
+    );
+    expect((await use.execute('x', 't1'))._unsafeUnwrapErr().type).toBe(
+      'NOT_FOUND',
+    );
   });
-  it('GetDelivery', async () => {
-    expect(
-      (
-        await new GetDelivery(new FakeDeliveries(world)).execute('d1')
-      )._unsafeUnwrap().id,
-    ).toBe('d1');
-    expect(
-      (
-        await new GetDelivery(new FakeDeliveries(world)).execute('x')
-      )._unsafeUnwrapErr().type,
-    ).toBe('NOT_FOUND');
+  it('GetDelivery returns the delivery only to the holder of that purchase', async () => {
+    const use = new GetDelivery(new FakeDeliveries(world));
+    expect((await use.execute('d1', 't1'))._unsafeUnwrap().id).toBe('d1');
+    expect((await use.execute('d1', 't2'))._unsafeUnwrapErr().type).toBe(
+      'NOT_FOUND',
+    );
+    expect((await use.execute('x', 't1'))._unsafeUnwrapErr().type).toBe(
+      'NOT_FOUND',
+    );
   });
   it('GetPaymentTerms returns both contracts to show the customer', async () => {
     const terms = (

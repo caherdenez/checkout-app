@@ -85,8 +85,9 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
     },
     {
       provide: GetCustomer,
-      inject: [CUSTOMER_REPOSITORY],
-      useFactory: (r: CustomerRepository) => new GetCustomer(r),
+      inject: [CUSTOMER_REPOSITORY, TRANSACTION_REPOSITORY],
+      useFactory: (c: CustomerRepository, t: TransactionRepository) =>
+        new GetCustomer(c, t),
     },
     {
       provide: GetPaymentTerms,

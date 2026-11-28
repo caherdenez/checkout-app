@@ -1,9 +1,12 @@
+import { errAsync, okAsync } from 'neverthrow';
+import { DomainError } from '../../domain/errors';
 import type {
   CustomerRepository,
   DeliveryRepository,
   PaymentGateway,
   ProductRepository,
   Res,
+  TransactionRepository,
 } from '../ports';
 import type {
   AcceptanceTerms,
@@ -43,17 +46,36 @@ export class GetProduct {
   }
 }
 
+/**
+ * Customer and delivery data are personal: they are only returned to whoever holds the access key
+ * of the purchase they belong to. Anything else answers NOT_FOUND, exactly like a missing record.
+ */
 export class GetCustomer {
-  constructor(private readonly customers: CustomerRepository) {}
-  execute(id: string): Res<Customer> {
-    return this.customers.findById(id);
+  constructor(
+    private readonly customers: CustomerRepository,
+    private readonly transactions: TransactionRepository,
+  ) {}
+  execute(customerId: string, grantedTransactionId: string): Res<Customer> {
+    return this.transactions
+      .findById(grantedTransactionId)
+      .andThen((tx) =>
+        tx.customerId === customerId
+          ? this.customers.findById(customerId)
+          : errAsync(DomainError.notFound('Customer', customerId)),
+      );
   }
 }
 
 export class GetDelivery {
   constructor(private readonly deliveries: DeliveryRepository) {}
-  execute(id: string): Res<Delivery> {
-    return this.deliveries.findById(id);
+  execute(deliveryId: string, grantedTransactionId: string): Res<Delivery> {
+    return this.deliveries
+      .findById(deliveryId)
+      .andThen((delivery) =>
+        delivery.transactionId === grantedTransactionId
+          ? okAsync(delivery)
+          : errAsync(DomainError.notFound('Delivery', deliveryId)),
+      );
   }
 }
 

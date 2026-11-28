@@ -38,6 +38,15 @@ export class TransactionResponse {
   @ApiProperty() updatedAt!: Date;
 }
 
+/** Returned when a payment is created: the key that grants access to that purchase's data. */
+export class CreatedTransactionResponse extends TransactionResponse {
+  @ApiProperty({
+    description:
+      'Send it as the x-access-key header to read this transaction, its customer and its delivery. Keep it with the checkout; it is the only proof of access.',
+  })
+  accessKey!: string;
+}
+
 export class CustomerResponse {
   @ApiProperty() id!: string;
   @ApiProperty() email!: string;
@@ -97,6 +106,11 @@ export const toTransactionResponse = (t: Transaction): TransactionResponse => ({
   createdAt: t.createdAt,
   updatedAt: t.updatedAt,
 });
+
+export const toCreatedTransactionResponse = (
+  t: Transaction,
+  accessKey: string,
+): CreatedTransactionResponse => ({ ...toTransactionResponse(t), accessKey });
 
 export const toCustomerResponse = (c: Customer): CustomerResponse => ({
   id: c.id,

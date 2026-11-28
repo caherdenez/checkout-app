@@ -56,7 +56,8 @@ export class DrizzleTransactionRepository implements TransactionRepository {
           .returning();
         await tx
           .insert(deliveries)
-          .values({ ...delivery, transactionId: created.id });
+          // Same id as its transaction: one delivery per purchase, addressable without a lookup.
+          .values({ ...delivery, id: created.id, transactionId: created.id });
         return created;
       }),
     );

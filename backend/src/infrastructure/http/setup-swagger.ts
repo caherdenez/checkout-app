@@ -19,6 +19,10 @@ export function setupSwagger(app: INestApplication) {
       'Single-product checkout. Amounts are whole COP pesos. Card data never reaches this API: only a client-side card token.',
     )
     .setVersion('1.0')
+    .addApiKey(
+      { type: 'apiKey', name: 'x-access-key', in: 'header' },
+      'checkout-key',
+    )
     .build();
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
 }

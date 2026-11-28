@@ -74,9 +74,9 @@ Interactive documentation (Swagger UI) at `/docs`, OpenAPI document at `/docs-js
 |---|---|---|
 | GET | `/products`, `/products/:id` | Catalog with the stock available now (stale reservations are released first) |
 | GET | `/payment/terms` | The two contracts to accept before paying (token + link each) |
-| POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey` |
-| GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction |
-| GET | `/customers/:id`, `/deliveries/:id` | Read the customer / delivery of a payment |
+| POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey`; returns the `accessKey` |
+| GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction. Needs `x-access-key` |
+| GET | `/customers/:id`, `/deliveries/:id` | The customer / delivery of a payment (delivery id = transaction id). Need `x-access-key` |
 | GET | `/health` | Liveness |
 
 Controllers are thin: they call one use case and turn its `Result` into a response through
@@ -94,9 +94,12 @@ cases over in-memory adapters (`backend/test/http-app.ts`): no database, no netw
   anything unexpected into a generic 500 and neither logs nor returns the raw exception.
 - **Headers and access:** Helmet (HSTS, CSP, nosniff, no `X-Powered-By`), `Cache-Control: no-store`,
   CORS limited to `CORS_ORIGIN` (none if unset) and a per-IP rate limit.
-- **Unauthenticated reads:** `GET /customers/:id`, `/deliveries/:id` and `/transactions/:id` have no
-  authentication (not part of the brief). The UUID acts as an unguessable capability, not as
-  authorization; this is a known limitation.
+- **Access to personal data:** creating a payment returns an `accessKey` (`<transactionId>.<HMAC>`,
+  signed with `ACCESS_KEY_SECRET`, nothing stored, the same one on a retry). `GET /transactions/:id`,
+  `/customers/:id` and `/deliveries/:id` require it in the `x-access-key` header and only return data
+  of the purchase it was issued for: a missing or forged key is a 401, a genuine key of another
+  purchase is a 404 identical to a missing record. A delivery has the same id as its transaction.
+  The key is a bearer secret, so the frontend keeps it only with the checkout it belongs to.
 - **Behind a proxy or load balancer:** set `TRUST_PROXY` (number of hops, or `true`). Without it the
   rate limit sees only the proxy's IP and every user shares one bucket. The app also closes the
   database pool on SIGTERM (shutdown hooks).
