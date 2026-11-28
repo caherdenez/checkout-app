@@ -4,7 +4,7 @@ import type { Db } from './database';
 import { DrizzleCustomerRepository } from './customer.repository';
 import { DrizzleDeliveryRepository } from './delivery.repository';
 import { DrizzleProductRepository } from './product.repository';
-import { products, transactions } from './schema';
+import { deliveries, products, transactions } from './schema';
 import { seedProducts } from './seed-data';
 import { DrizzleTransactionRepository } from './transaction.repository';
 
@@ -239,9 +239,12 @@ describe('TransactionRepository', () => {
       'APPROVED',
     );
     expect(await stockOf(seedProducts[2].id)).toBe(reserved);
-    const row = await db.query.deliveries.findFirst({
-      where: (d, { eq }) => eq(d.transactionId, tx.id),
-    });
+    const row = (
+      await db
+        .select()
+        .from(deliveries)
+        .where(eq(deliveries.transactionId, tx.id))
+    )[0];
     expect(row?.status).toBe('CONFIRMED');
   });
   it('approve is a no-op on a non-PENDING transaction (stock stays released)', async () => {
@@ -303,9 +306,12 @@ describe('TransactionRepository', () => {
 describe('DeliveryRepository', () => {
   it('finds a delivery and returns NOT_FOUND otherwise', async () => {
     const tx = await newTx(seedProducts[1].id, 1, 'ref-delivery');
-    const id = (await db.query.deliveries.findFirst({
-      where: (d, { eq }) => eq(d.transactionId, tx.id),
-    }))!.id;
+    const id = (
+      await db
+        .select()
+        .from(deliveries)
+        .where(eq(deliveries.transactionId, tx.id))
+    )[0]!.id;
     expect((await deliveryRepo.findById(id))._unsafeUnwrap().city).toBe(
       'Bogota',
     );
