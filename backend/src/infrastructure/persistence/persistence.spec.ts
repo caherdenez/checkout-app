@@ -188,6 +188,55 @@ describe('TransactionRepository', () => {
     ).toBe(tx.id);
     expect((await txRepo.findByReference('nope'))._unsafeUnwrap()).toBeNull();
   });
+  it('registerSyncAttempt counts at most once per interval and only while PENDING', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-attempts');
+    const t0 = new Date('2026-11-29T10:00:00Z');
+    const at = (ms: number) => new Date(t0.getTime() + ms);
+    expect(
+      (await txRepo.registerSyncAttempt(tx.id, t0, 5000))._unsafeUnwrap()
+        .syncAttempts,
+    ).toBe(1);
+    expect(
+      (await txRepo.registerSyncAttempt(tx.id, at(2000), 5000))._unsafeUnwrap()
+        .syncAttempts,
+    ).toBe(1);
+    expect(
+      (await txRepo.registerSyncAttempt(tx.id, at(5000), 5000))._unsafeUnwrap(),
+    ).toMatchObject({ syncAttempts: 2 });
+    await txRepo.updateStatus(tx.id, 'ERROR');
+    expect(
+      (await txRepo.registerSyncAttempt(tx.id, at(60000), 5000))._unsafeUnwrap()
+        .syncAttempts,
+    ).toBe(2);
+    expect(
+      (await txRepo.registerSyncAttempt(MISSING, t0, 5000))._unsafeUnwrapErr()
+        .type,
+    ).toBe('NOT_FOUND');
+  });
+  it('findStalePending returns only old PENDING transactions, oldest first', async () => {
+    const old = await newTx(seedProducts[1].id, 1, 'ref-stale-old');
+    const fresh = await newTx(seedProducts[1].id, 1, 'ref-stale-fresh');
+    const done = await newTx(seedProducts[1].id, 1, 'ref-stale-done');
+    await db
+      .update(transactions)
+      .set({ createdAt: new Date('2020-01-01') })
+      .where(eq(transactions.id, old.id));
+    await db
+      .update(transactions)
+      .set({ createdAt: new Date('2020-01-02') })
+      .where(eq(transactions.id, done.id));
+    await txRepo.updateStatus(done.id, 'DECLINED');
+    const stale = (
+      await txRepo.findStalePending(new Date('2021-01-01'), 10)
+    )._unsafeUnwrap();
+    expect(stale.map((t) => t.id)).toEqual([old.id]);
+    expect(stale.map((t) => t.id)).not.toContain(fresh.id);
+    expect(
+      (
+        await txRepo.findStalePending(new Date('2021-01-01'), 0)
+      )._unsafeUnwrap(),
+    ).toEqual([]);
+  });
   it('returns NOT_FOUND for unknown transaction', async () => {
     expect((await txRepo.findById(MISSING))._unsafeUnwrapErr().type).toBe(
       'NOT_FOUND',
