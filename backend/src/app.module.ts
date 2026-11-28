@@ -1,13 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { PaymentModule } from './infrastructure/payment/payment.module';
-import { PersistenceModule } from './infrastructure/persistence/persistence.module';
+import { CompositionModule } from './composition.module';
 
 @Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    PersistenceModule,
-    PaymentModule,
-  ],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), CompositionModule],
 })
 export class AppModule {}

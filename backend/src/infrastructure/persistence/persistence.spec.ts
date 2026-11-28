@@ -181,6 +181,13 @@ describe('TransactionRepository', () => {
     )._unsafeUnwrapErr();
     expect(err).toEqual({ type: 'NOT_FOUND', entity: 'Product', id: MISSING });
   });
+  it('finds a transaction by reference, or null', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-by-reference');
+    expect(
+      (await txRepo.findByReference('ref-by-reference'))._unsafeUnwrap()?.id,
+    ).toBe(tx.id);
+    expect((await txRepo.findByReference('nope'))._unsafeUnwrap()).toBeNull();
+  });
   it('returns NOT_FOUND for unknown transaction', async () => {
     expect((await txRepo.findById(MISSING))._unsafeUnwrapErr().type).toBe(
       'NOT_FOUND',

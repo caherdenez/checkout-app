@@ -58,6 +58,18 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     );
   }
 
+  findByReference(reference: string) {
+    return run(
+      async () =>
+        (
+          await this.db
+            .select()
+            .from(transactions)
+            .where(eq(transactions.reference, reference))
+        )[0] ?? null,
+    );
+  }
+
   /**
    * Moves a PENDING transaction to `status`. DECLINED/VOIDED/ERROR give the reserved stock back,
    * once: the update only matches PENDING rows. Final or missing rows are returned untouched.

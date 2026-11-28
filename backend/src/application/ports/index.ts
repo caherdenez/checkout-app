@@ -34,6 +34,8 @@ export interface TransactionRepository {
    */
   create(data: NewTransaction, delivery: DeliveryData): Res<Transaction>;
   findById(id: string): Res<Transaction>;
+  /** null when no transaction has that reference (used for idempotent retries). */
+  findByReference(reference: string): Res<Transaction | null>;
   /**
    * PENDING -> `status` (never APPROVED: use approve()) only; final rows are returned untouched. DECLINED/VOIDED/ERROR release
    * the reserved stock in the same DB transaction, exactly once.
