@@ -81,11 +81,15 @@ are never cached. If a token has expired the gateway rejects the payment, the tr
 - **Behind a proxy or load balancer:** set `TRUST_PROXY` (number of hops, or `true`). Without it the
   rate limit sees only the proxy's IP and every user shares one bucket. The app also closes the
   database pool on SIGTERM (shutdown hooks).
-- **Pending payments (planned, B5):** a PENDING transaction keeps its stock reserved. The sync use case
-  will count an attempt each time it still finds it pending (at most one per 5 s) and resolve it
-  against the gateway after 4 attempts or 15 minutes, marking it ERROR and releasing the stock if it
-  is still unresolved. The pure rules already exist in `backend/src/domain/sync-rules.ts`; the use
-  case that applies them is not built yet.
+- **Pending payments:** a PENDING transaction keeps its stock reserved until `SyncTransactionStatus`
+  resolves it. That use case is the only place a payment becomes APPROVED, and it is idempotent.
+  Before approving it checks that the gateway's reference, amount and currency match ours; a mismatch
+  marks the transaction ERROR and releases the stock. While the gateway still says PENDING each sync
+  counts an attempt (at most one per 5 s); after 4 attempts, or 15 minutes, it becomes ERROR and the
+  stock is released. A gateway that cannot be reached changes nothing: the next sync tries again.
+  There is no background job: `GetProducts` and `GetProduct` first run `ResolveStalePending`, which
+  syncs transactions left PENDING for more than 15 minutes (a closed tab), so the stock shown is real.
+  The pure rules live in `backend/src/domain/sync-rules.ts`.
 
 ## Money
 

@@ -1,3 +1,4 @@
+import { okAsync } from 'neverthrow';
 import type {
   CustomerRepository,
   DeliveryRepository,
@@ -11,19 +12,36 @@ import type {
   Delivery,
   Product,
 } from '../../domain/entities';
+import type { ResolveStalePending } from './resolve-stale-pending';
 
 /** Query use cases: thin on purpose, they only depend on a port. */
+/**
+ * Stock shown to customers must not include reservations that will never be paid, so both product
+ * reads first resolve the stale PENDING ones. If that fails the read still answers.
+ */
 export class GetProducts {
-  constructor(private readonly products: ProductRepository) {}
+  constructor(
+    private readonly products: ProductRepository,
+    private readonly resolveStale: ResolveStalePending,
+  ) {}
   execute(): Res<Product[]> {
-    return this.products.findAll();
+    return this.resolveStale
+      .execute()
+      .orElse(() => okAsync(0))
+      .andThen(() => this.products.findAll());
   }
 }
 
 export class GetProduct {
-  constructor(private readonly products: ProductRepository) {}
+  constructor(
+    private readonly products: ProductRepository,
+    private readonly resolveStale: ResolveStalePending,
+  ) {}
   execute(id: string): Res<Product> {
-    return this.products.findById(id);
+    return this.resolveStale
+      .execute()
+      .orElse(() => okAsync(0))
+      .andThen(() => this.products.findById(id));
   }
 }
 

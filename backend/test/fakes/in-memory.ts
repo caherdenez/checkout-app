@@ -152,10 +152,13 @@ export class FakeTransactions implements TransactionRepository {
         .map((t) => ({ ...t })),
     );
   }
-  approve(id: string) {
+  approve(id: string, gatewayTransactionId?: string) {
     const tx = this.w.transactions.get(id);
     if (!tx) return errAsync(DomainError.notFound('Transaction', id));
-    if (tx.status === 'PENDING') tx.status = 'APPROVED';
+    if (tx.status === 'PENDING') {
+      tx.status = 'APPROVED';
+      if (gatewayTransactionId) tx.gatewayTransactionId = gatewayTransactionId;
+    }
     return okAsync({ ...tx });
   }
 }
@@ -178,8 +181,10 @@ export class FakeGateway implements PaymentGateway {
       amountInPesos: i.amountInPesos,
       currency: 'COP',
     });
-  get: Res<GatewayTransaction> = errAsync(DomainError.gateway('not scripted'));
-  find: Res<GatewayTransaction | null> = okAsync(null);
+  get: (id: string) => Res<GatewayTransaction> = () =>
+    errAsync(DomainError.gateway('not scripted'));
+  find: (reference: string) => Res<GatewayTransaction | null> = () =>
+    okAsync(null);
 
   getAcceptance() {
     this.calls.push('acceptance');
@@ -189,12 +194,12 @@ export class FakeGateway implements PaymentGateway {
     this.calls.push('create');
     return this.create(input);
   }
-  getTransaction() {
+  getTransaction(id: string) {
     this.calls.push('get');
-    return this.get;
+    return this.get(id);
   }
-  findByReference() {
+  findByReference(reference: string) {
     this.calls.push('find');
-    return this.find;
+    return this.find(reference);
   }
 }

@@ -303,6 +303,17 @@ describe('TransactionRepository', () => {
     )[0];
     expect(row?.status).toBe('CONFIRMED');
   });
+  it('approve stores the gateway id when it was not known yet', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-approve-gw');
+    expect(
+      (await txRepo.approve(tx.id, 'gw-77'))._unsafeUnwrap(),
+    ).toMatchObject({ status: 'APPROVED', gatewayTransactionId: 'gw-77' });
+    // already final: nothing changes
+    expect(
+      (await txRepo.approve(tx.id, 'gw-88'))._unsafeUnwrap()
+        .gatewayTransactionId,
+    ).toBe('gw-77');
+  });
   it('approve is a no-op on a non-PENDING transaction (stock stays released)', async () => {
     const before = await stockOf(seedProducts[1].id);
     const tx = await newTx(seedProducts[1].id, 1, 'ref-declined');

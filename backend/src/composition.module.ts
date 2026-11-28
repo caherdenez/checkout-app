@@ -13,6 +13,8 @@ import {
   type TransactionRepository,
 } from './application/ports';
 import { CreateTransaction } from './application/use-cases/create-transaction';
+import { ResolveStalePending } from './application/use-cases/resolve-stale-pending';
+import { SyncTransactionStatus } from './application/use-cases/sync-transaction-status';
 import {
   GetCustomer,
   GetDelivery,
@@ -58,14 +60,28 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
         }),
     },
     {
+      provide: SyncTransactionStatus,
+      inject: [TRANSACTION_REPOSITORY, PAYMENT_GATEWAY],
+      useFactory: (t: TransactionRepository, g: PaymentGateway) =>
+        new SyncTransactionStatus(t, g),
+    },
+    {
+      provide: ResolveStalePending,
+      inject: [TRANSACTION_REPOSITORY, SyncTransactionStatus],
+      useFactory: (t: TransactionRepository, sync: SyncTransactionStatus) =>
+        new ResolveStalePending(t, sync),
+    },
+    {
       provide: GetProducts,
-      inject: [PRODUCT_REPOSITORY],
-      useFactory: (r: ProductRepository) => new GetProducts(r),
+      inject: [PRODUCT_REPOSITORY, ResolveStalePending],
+      useFactory: (r: ProductRepository, stale: ResolveStalePending) =>
+        new GetProducts(r, stale),
     },
     {
       provide: GetProduct,
-      inject: [PRODUCT_REPOSITORY],
-      useFactory: (r: ProductRepository) => new GetProduct(r),
+      inject: [PRODUCT_REPOSITORY, ResolveStalePending],
+      useFactory: (r: ProductRepository, stale: ResolveStalePending) =>
+        new GetProduct(r, stale),
     },
     {
       provide: GetCustomer,
@@ -85,6 +101,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
   ],
   exports: [
     CreateTransaction,
+    SyncTransactionStatus,
     GetPaymentTerms,
     GetProducts,
     GetProduct,
