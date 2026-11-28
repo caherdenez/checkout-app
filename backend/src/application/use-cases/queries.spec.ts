@@ -83,13 +83,13 @@ describe('query use cases', () => {
         {
           reference: 'r1',
           productId: 'p1',
-          customerId: 'c1',
           quantity: 2,
           subtotalInPesos: 1,
           baseFeeInPesos: 1,
           deliveryFeeInPesos: 1,
           totalInPesos: 3,
         },
+        { email: 'a@b.co', fullName: 'Ana', phone: '300' },
         { address: 'a', city: 'c', region: 'r', postalCode: '1' },
       )
     )._unsafeUnwrap();

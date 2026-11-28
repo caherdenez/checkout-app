@@ -43,13 +43,13 @@ const setup = () => {
         {
           reference,
           productId: PRODUCT,
-          customerId: 'c1',
           quantity: 1,
           subtotalInPesos: 100_000,
           baseFeeInPesos: 3_000,
           deliveryFeeInPesos: 8_000,
           totalInPesos: 111_000,
         },
+        { email: 'a@b.co', fullName: 'Ana', phone: '300' },
         delivery,
       )
     )._unsafeUnwrap();

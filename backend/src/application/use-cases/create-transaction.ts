@@ -23,8 +23,8 @@ type Valid = CreateTransactionCommand;
  * Command use case, written as one railway: every step is an `andThen`, so the first failure
  * skips the rest and travels as a typed DomainError. Nothing throws.
  *
- *   validate -> existing by reference? -> product -> stock -> customer -> amounts
- *            -> reserve + create PENDING -> gateway (with the two accepted tokens) -> store gateway id/status
+ *   validate -> existing by reference? -> product -> stock -> amounts
+ *            -> reserve + customer + create PENDING -> gateway (with the two accepted tokens) -> store gateway id/status
  *   a definitive gateway failure takes the compensation branch (ERROR + stock released).
  */
 export class CreateTransaction {
@@ -98,20 +98,16 @@ export class CreateTransaction {
       .findById(v.productId)
       .andThen((product) => ensureStock(product, v.quantity))
       .andThen((product) =>
-        this.customers
-          .upsertByEmail(v.customer)
-          .map((customer) => ({ product, customer })),
-      )
-      .andThen(({ product, customer }) =>
-        // One DB transaction: reserves the stock and stores the PENDING transaction + delivery.
+        // One DB transaction: reserves the stock, stores the customer, the PENDING transaction and
+        // its delivery. If it fails nothing is left behind, not even the customer's data.
         this.transactions.create(
           {
             reference: v.idempotencyKey,
             productId: product.id,
-            customerId: customer.id,
             quantity: v.quantity,
             ...calculateAmounts(product.priceInPesos, v.quantity, this.fees),
           },
+          v.customer,
           v.delivery,
         ),
       )

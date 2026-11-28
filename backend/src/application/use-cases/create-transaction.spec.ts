@@ -250,6 +250,7 @@ describe('CreateTransaction railway', () => {
     ).toEqual({ type: 'OUT_OF_STOCK', productId: PRODUCT });
     expect(gateway.calls).toEqual([]);
     expect(world.transactions.size).toBe(0);
+    expect(world.customers.size).toBe(0); // no personal data stored for a purchase that never happened
     expect(stock()).toBe(5);
   });
 

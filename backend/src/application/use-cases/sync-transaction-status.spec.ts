@@ -44,13 +44,13 @@ const setup = () => {
         {
           reference: 'ref-1',
           productId: PRODUCT,
-          customerId: 'c1',
           quantity: 2,
           subtotalInPesos: 200_000,
           baseFeeInPesos: 3_000,
           deliveryFeeInPesos: 8_000,
           totalInPesos: 211_000,
         },
+        { email: 'a@b.co', fullName: 'Ana', phone: '300' },
         delivery,
       )
     )._unsafeUnwrap();
