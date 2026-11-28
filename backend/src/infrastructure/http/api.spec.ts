@@ -38,10 +38,11 @@ const body = (over: Record<string, unknown> = {}) => ({
 let app: INestApplication;
 let world: World;
 let gateway: FakeGateway;
+let readiness: { ready: boolean };
 let http: ReturnType<typeof request>;
 
 beforeEach(async () => {
-  ({ app, world, gateway } = await createHttpApp());
+  ({ app, world, gateway, readiness } = await createHttpApp());
   http = request(app.getHttpServer());
 });
 afterEach(() => app.close());
@@ -53,6 +54,21 @@ describe('GET /health', () => {
     const res = await http.get('/health');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });
+  });
+});
+
+describe('GET /ready', () => {
+  it('is ready when the database answers', async () => {
+    const res = await http.get('/ready');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+  });
+  it('answers 503 when it is not ready, while /health still says the process is alive', async () => {
+    readiness.ready = false;
+    const res = await http.get('/ready');
+    expect(res.status).toBe(503);
+    expect(res.body.message).toBe('Not ready');
+    expect((await http.get('/health')).status).toBe(200);
   });
 });
 
@@ -372,6 +388,7 @@ describe('Swagger', () => {
         '/health',
         '/payment/terms',
         '/products',
+        '/ready',
         '/products/{id}',
         '/transactions',
         '/transactions/{id}',

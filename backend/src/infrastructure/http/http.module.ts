@@ -8,11 +8,13 @@ import { DeliveriesController } from './controllers/deliveries.controller';
 import { HealthController } from './controllers/health.controller';
 import { PaymentController } from './controllers/payment.controller';
 import { ProductsController } from './controllers/products.controller';
+import { ReadyController } from './controllers/ready.controller';
 import { TransactionsController } from './controllers/transactions.controller';
 
 /** Shared with the HTTP tests, which mount the same controllers over in-memory adapters. */
 export const HTTP_CONTROLLERS = [
   HealthController,
+  ReadyController,
   ProductsController,
   PaymentController,
   TransactionsController,

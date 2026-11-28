@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { openTestDb } from '../../../test/test-db';
 import type { Db } from './database';
+import { DbReadiness } from './db-readiness';
 import { DrizzleCustomerRepository } from './customer.repository';
 import { DrizzleDeliveryRepository } from './delivery.repository';
 import { DrizzleProductRepository } from './product.repository';
@@ -56,6 +57,20 @@ const newTx = async (productId: string, quantity: number, reference: string) =>
 
 const stockOf = async (id: string) =>
   (await productRepo.findById(id))._unsafeUnwrap().stock;
+
+describe('DbReadiness', () => {
+  it('is ready when the database answers and the schema exists', async () => {
+    expect(await new DbReadiness(db).isReady()).toBe(true);
+  });
+  it('is not ready when the database fails (down, or not migrated)', async () => {
+    const broken = {
+      execute: () => Promise.reject(new Error('connection refused')),
+    };
+    expect(await new DbReadiness(broken as unknown as Db).isReady()).toBe(
+      false,
+    );
+  });
+});
 
 describe('ProductRepository', () => {
   it('lists and finds products', async () => {

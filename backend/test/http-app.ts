@@ -12,6 +12,7 @@ import { ResolveStalePending } from '../src/application/use-cases/resolve-stale-
 import { SyncTransactionStatus } from '../src/application/use-cases/sync-transaction-status';
 import { AccessKeyGuard } from '../src/infrastructure/http/access-key.guard';
 import { AccessKeys } from '../src/infrastructure/http/access-keys';
+import { READINESS, type Readiness } from '../src/infrastructure/readiness';
 import { configureApp } from '../src/infrastructure/http/configure-app';
 import { HTTP_CONTROLLERS } from '../src/infrastructure/http/http.module';
 import { setupSwagger } from '../src/infrastructure/http/setup-swagger';
@@ -35,6 +36,7 @@ export async function createHttpApp(): Promise<{
   app: INestApplication;
   world: World;
   gateway: FakeGateway;
+  readiness: { ready: boolean };
 }> {
   const world = new World();
   world.products.set(PRODUCT_ID, {
@@ -50,6 +52,8 @@ export async function createHttpApp(): Promise<{
   const gateway = new FakeGateway();
   const sync = new SyncTransactionStatus(transactions, gateway);
   const stale = new ResolveStalePending(transactions, sync);
+  const readiness = { ready: true };
+  const readinessProbe: Readiness = { isReady: async () => readiness.ready };
   const fees = { baseFeeInPesos: 3_000, deliveryFeeInPesos: 8_000 };
 
   const moduleRef = await Test.createTestingModule({
@@ -57,6 +61,7 @@ export async function createHttpApp(): Promise<{
     providers: [
       { provide: AccessKeys, useValue: new AccessKeys(ACCESS_SECRET) },
       AccessKeyGuard,
+      { provide: READINESS, useValue: readinessProbe },
       { provide: GetProducts, useValue: new GetProducts(products, stale) },
       { provide: GetProduct, useValue: new GetProduct(products, stale) },
       {
@@ -85,5 +90,5 @@ export async function createHttpApp(): Promise<{
   configureApp(app);
   setupSwagger(app);
   await app.init();
-  return { app, world, gateway };
+  return { app, world, gateway, readiness };
 }
