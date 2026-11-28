@@ -29,7 +29,9 @@ describe('DomainError', () => {
     expect(DomainError.gateway('g')).toEqual({
       type: 'GATEWAY_ERROR',
       message: 'g',
+      ambiguous: false,
     });
+    expect(DomainError.gateway('g', true)).toMatchObject({ ambiguous: true });
     expect(DomainError.persistence()).toEqual({ type: 'PERSISTENCE_ERROR' });
   });
 });
