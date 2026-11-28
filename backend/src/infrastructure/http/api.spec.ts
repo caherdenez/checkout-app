@@ -100,6 +100,36 @@ describe('products', () => {
   });
 });
 
+describe('GET /quote', () => {
+  it('prices a purchase with the same amounts the payment will use', async () => {
+    const quote = await http
+      .get('/quote')
+      .query({ productId: PRODUCT_ID, quantity: 2 });
+    expect(quote.status).toBe(200);
+    expect(quote.body).toEqual({
+      productId: PRODUCT_ID,
+      quantity: 2,
+      unitPriceInPesos: 100_000,
+      subtotalInPesos: 200_000,
+      baseFeeInPesos: 3_000,
+      deliveryFeeInPesos: 8_000,
+      totalInPesos: 211_000,
+    });
+    const created = await http.post('/transactions').send(body());
+    expect(created.body.totalInPesos).toBe(quote.body.totalInPesos); // the summary equals the charge
+    expect(world.products.get(PRODUCT_ID)!.stock).toBe(3); // only the purchase reserved, not the quote
+  });
+  it.each([
+    ['a malformed product id', { productId: 'x', quantity: 1 }, 400],
+    ['a missing quantity', { productId: PRODUCT_ID }, 400],
+    ['a non numeric quantity', { productId: PRODUCT_ID, quantity: 'two' }, 400],
+    ['more than the stock', { productId: PRODUCT_ID, quantity: 6 }, 409],
+    ['an unknown product', { productId: MISSING, quantity: 1 }, 404],
+  ])('answers %s with %i', async (_name, query, status) => {
+    expect((await http.get('/quote').query(query)).status).toBe(status);
+  });
+});
+
 describe('GET /payment/terms', () => {
   it('returns both contracts to show the customer', async () => {
     const res = await http.get('/payment/terms');
@@ -393,6 +423,7 @@ describe('Swagger', () => {
         '/products',
         '/ready',
         '/products/{id}',
+        '/quote',
         '/transactions',
         '/transactions/{id}',
       ].sort(),
