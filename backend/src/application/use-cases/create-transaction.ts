@@ -1,8 +1,9 @@
 import { errAsync, okAsync, type ResultAsync } from 'neverthrow';
 import type { Fees } from '../../domain/pricing';
 import { calculateAmounts, ensureStock } from '../../domain/pricing';
+import { verifyGatewayTransaction } from '../../domain/sync-rules';
 import type { Transaction } from '../../domain/entities';
-import type { DomainError } from '../../domain/errors';
+import { DomainError } from '../../domain/errors';
 import type {
   CustomerRepository,
   PaymentGateway,
@@ -18,12 +19,15 @@ export const CURRENCY = 'COP';
 
 type Valid = CreateTransactionCommand;
 
+/** The purchase, plus whether this call only returned one that already existed (an idempotent retry). */
+export type CreatedTransaction = Transaction & { replayed: boolean };
+
 /**
  * Command use case, written as one railway: every step is an `andThen`, so the first failure
  * skips the rest and travels as a typed DomainError. Nothing throws.
  *
- *   validate -> existing by reference? -> product -> stock -> customer -> amounts
- *            -> reserve + create PENDING -> gateway (with the two accepted tokens) -> store gateway id/status
+ *   validate -> existing by reference? -> product -> stock -> amounts
+ *            -> reserve + customer + create PENDING -> gateway (with the two accepted tokens) -> store gateway id/status
  *   a definitive gateway failure takes the compensation branch (ERROR + stock released).
  */
 export class CreateTransaction {
@@ -37,15 +41,59 @@ export class CreateTransaction {
 
   execute(
     command: CreateTransactionCommand,
-  ): ResultAsync<Transaction, DomainError> {
+  ): ResultAsync<CreatedTransaction, DomainError> {
     return validateCreateTransaction(command).asyncAndThen((valid) =>
       // A retry (double click, refresh, network) returns the transaction already created.
       this.transactions
         .findByReference(valid.idempotencyKey)
         .andThen((existing) =>
-          existing ? okAsync(existing) : this.place(valid),
+          existing
+            ? this.replay(existing, valid)
+            : this.place(valid)
+                .map((tx) => ({ ...tx, replayed: false }))
+                .orElse((error) => this.existingOnConflict(valid, error)),
         ),
     );
+  }
+
+  /**
+   * Two requests with the same key can both miss the lookup; the unique reference then rejects the
+   * second one. That is not a failure of the purchase: it exists, so return it. The stock the
+   * failed attempt reserved was rolled back with its database transaction.
+   */
+  private existingOnConflict(
+    v: Valid,
+    error: DomainError,
+  ): ResultAsync<CreatedTransaction, DomainError> {
+    return error.type === 'PERSISTENCE_ERROR'
+      ? this.transactions
+          .findByReference(v.idempotencyKey)
+          .andThen((found) => (found ? this.replay(found, v) : errAsync(error)))
+      : errAsync(error);
+  }
+
+  /**
+   * An idempotency key identifies ONE purchase. Reusing it for another product, quantity or
+   * customer is a client bug; returning the old purchase would make the user believe the new one
+   * was processed, so it is refused instead.
+   */
+  private replay(
+    existing: Transaction,
+    v: Valid,
+  ): ResultAsync<CreatedTransaction, DomainError> {
+    return this.customers
+      .findById(existing.customerId)
+      .andThen((customer) =>
+        existing.productId === v.productId &&
+        existing.quantity === v.quantity &&
+        customer.email === v.customer.email
+          ? okAsync({ ...existing, replayed: true })
+          : errAsync(
+              DomainError.conflict(
+                'idempotencyKey was already used for a different purchase',
+              ),
+            ),
+      );
   }
 
   private place(v: Valid): ResultAsync<Transaction, DomainError> {
@@ -53,20 +101,16 @@ export class CreateTransaction {
       .findById(v.productId)
       .andThen((product) => ensureStock(product, v.quantity))
       .andThen((product) =>
-        this.customers
-          .upsertByEmail(v.customer)
-          .map((customer) => ({ product, customer })),
-      )
-      .andThen(({ product, customer }) =>
-        // One DB transaction: reserves the stock and stores the PENDING transaction + delivery.
+        // One DB transaction: reserves the stock, stores the customer, the PENDING transaction and
+        // its delivery. If it fails nothing is left behind, not even the customer's data.
         this.transactions.create(
           {
             reference: v.idempotencyKey,
             productId: product.id,
-            customerId: customer.id,
             quantity: v.quantity,
             ...calculateAmounts(product.priceInPesos, v.quantity, this.fees),
           },
+          v.customer,
           v.delivery,
         ),
       )
@@ -88,12 +132,19 @@ export class CreateTransaction {
           acceptanceToken: v.acceptanceToken,
           personalDataAuthToken: v.personalDataAuthToken,
         })
-        // Only SyncTransactionStatus approves: an immediate APPROVED is stored as PENDING + gateway id.
+        // The answer must describe THIS payment before it is allowed to close the transaction and
+        // release stock. An inconsistent one is not trusted: the payment may exist, so it stays
+        // PENDING and SyncTransactionStatus (which verifies too) resolves it by reference.
         .andThen((gw) =>
-          this.transactions.updateStatus(
-            tx.id,
-            gw.status === 'APPROVED' ? 'PENDING' : gw.status,
-            gw.gatewayTransactionId,
+          verifyGatewayTransaction(tx, gw, CURRENCY).match(
+            // Only SyncTransactionStatus approves: an immediate APPROVED is stored as PENDING + gateway id.
+            (verified) =>
+              this.transactions.updateStatus(
+                tx.id,
+                verified.status === 'APPROVED' ? 'PENDING' : verified.status,
+                verified.gatewayTransactionId,
+              ),
+            () => okAsync(tx),
           ),
         )
         .orElse((error) => this.compensate(tx, error))

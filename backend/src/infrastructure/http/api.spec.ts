@@ -1,7 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { errAsync, okAsync } from 'neverthrow';
 import request from 'supertest';
-import { PRODUCT_ID, createHttpApp } from '../../../test/http-app';
+import {
+  ACCESS_SECRET,
+  PRODUCT_ID,
+  createHttpApp,
+} from '../../../test/http-app';
+import { AccessKeys } from './access-keys';
 import type { World } from '../../../test/fakes/in-memory';
 import type { FakeGateway } from '../../../test/fakes/in-memory';
 import { DomainError } from '../../domain/errors';
@@ -33,10 +38,11 @@ const body = (over: Record<string, unknown> = {}) => ({
 let app: INestApplication;
 let world: World;
 let gateway: FakeGateway;
+let readiness: { ready: boolean };
 let http: ReturnType<typeof request>;
 
 beforeEach(async () => {
-  ({ app, world, gateway } = await createHttpApp());
+  ({ app, world, gateway, readiness } = await createHttpApp());
   http = request(app.getHttpServer());
 });
 afterEach(() => app.close());
@@ -48,6 +54,21 @@ describe('GET /health', () => {
     const res = await http.get('/health');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });
+  });
+});
+
+describe('GET /ready', () => {
+  it('is ready when the database answers', async () => {
+    const res = await http.get('/ready');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+  });
+  it('answers 503 when it is not ready, while /health still says the process is alive', async () => {
+    readiness.ready = false;
+    const res = await http.get('/ready');
+    expect(res.status).toBe(503);
+    expect(res.body.message).toBe('Not ready');
+    expect((await http.get('/health')).status).toBe(200);
   });
 });
 
@@ -123,7 +144,17 @@ describe('POST /transactions', () => {
     const first = await http.post('/transactions').send(body());
     const again = await http.post('/transactions').send(body());
     expect(again.body.id).toBe(first.body.id);
+    expect(first.status).toBe(201); // created
+    expect(again.status).toBe(200); // nothing was created: same purchase, same access key
+    expect(again.body).toEqual(first.body);
     expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
+    expect(stock()).toBe(3);
+  });
+
+  it('reusing an idempotency key for a different purchase answers 409', async () => {
+    await http.post('/transactions').send(body());
+    const res = await http.post('/transactions').send(body({ quantity: 3 }));
+    expect(res.status).toBe(409);
     expect(stock()).toBe(3);
   });
 
@@ -175,27 +206,31 @@ describe('POST /transactions', () => {
 });
 
 describe('GET /transactions/:id', () => {
-  const place = async () =>
-    (await http.post('/transactions').send(body())).body.id as string;
+  const place = async () => {
+    const res = await http.post('/transactions').send(body());
+    return { id: res.body.id as string, key: res.body.accessKey as string };
+  };
+  const approved = () =>
+    okAsync({
+      gatewayTransactionId: 'gw-1',
+      reference: KEY,
+      status: 'APPROVED' as const,
+      amountInPesos: 211_000,
+      currency: 'COP',
+    });
 
   it('syncs a PENDING payment with the gateway and returns the approval', async () => {
-    const id = await place();
-    gateway.get = () =>
-      okAsync({
-        gatewayTransactionId: 'gw-1',
-        reference: KEY,
-        status: 'APPROVED',
-        amountInPesos: 211_000,
-        currency: 'COP',
-      });
-    const res = await http.get(`/transactions/${id}`);
+    const { id, key } = await place();
+    gateway.get = approved;
+    const res = await http.get(`/transactions/${id}`).set('x-access-key', key);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('APPROVED');
+    expect(res.body).not.toHaveProperty('accessKey');
     expect(stock()).toBe(3); // the product page shows the updated stock
   });
 
   it('keeps answering the same once it is final', async () => {
-    const id = await place();
+    const { id, key } = await place();
     gateway.get = () =>
       okAsync({
         gatewayTransactionId: 'gw-1',
@@ -204,44 +239,143 @@ describe('GET /transactions/:id', () => {
         amountInPesos: 211_000,
         currency: 'COP',
       });
-    await http.get(`/transactions/${id}`);
-    const again = await http.get(`/transactions/${id}`);
+    await http.get(`/transactions/${id}`).set('x-access-key', key);
+    const again = await http
+      .get(`/transactions/${id}`)
+      .set('x-access-key', key);
     expect(again.body.status).toBe('DECLINED');
     expect(stock()).toBe(5);
   });
 
-  it('answers 404 for unknown and malformed ids', async () => {
-    expect((await http.get(`/transactions/${MISSING}`)).status).toBe(404);
-    expect((await http.get('/transactions/x')).status).toBe(404);
+  it('requires a valid access key: none, forged and another purchase never see the data', async () => {
+    const { id, key } = await place();
+    const other = new AccessKeys(ACCESS_SECRET).issue(MISSING);
+    const forged = `${id}.${'A'.repeat(43)}`;
+    expect((await http.get(`/transactions/${id}`)).status).toBe(401);
+    expect(
+      (await http.get(`/transactions/${id}`).set('x-access-key', 'garbage'))
+        .status,
+    ).toBe(401);
+    expect(
+      (await http.get(`/transactions/${id}`).set('x-access-key', forged))
+        .status,
+    ).toBe(401);
+    expect(
+      (await http.get(`/transactions/${id}`).set('x-access-key', `${key}x`))
+        .status,
+    ).toBe(401);
+    // a genuine key, but for a different purchase: indistinguishable from "not found"
+    const res = await http
+      .get(`/transactions/${id}`)
+      .set('x-access-key', other);
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Not found');
+  });
+
+  it('answers 404 for unknown and malformed ids, even with a valid key', async () => {
+    const { key } = await place();
+    expect(
+      (await http.get(`/transactions/${MISSING}`).set('x-access-key', key))
+        .status,
+    ).toBe(404);
+    expect(
+      (await http.get('/transactions/x').set('x-access-key', key)).status,
+    ).toBe(404);
+  });
+});
+
+describe('access key', () => {
+  it('is returned when a payment is created, and a retry returns the same one', async () => {
+    const first = await http.post('/transactions').send(body());
+    const again = await http.post('/transactions').send(body());
+    expect(first.body.accessKey).toEqual(
+      expect.stringMatching(new RegExp(`^${first.body.id}\\.`)),
+    );
+    expect(again.body.accessKey).toBe(first.body.accessKey);
+  });
+  it('is not handed to someone who reuses the idempotency key for another purchase', async () => {
+    await http.post('/transactions').send(body());
+    const res = await http.post('/transactions').send(body({ quantity: 3 }));
+    expect(res.status).toBe(409);
+    expect(res.body).not.toHaveProperty('accessKey');
   });
 });
 
 describe('customers and deliveries', () => {
-  it('exposes the customer and delivery created by a payment', async () => {
-    const tx = (await http.post('/transactions').send(body())).body;
-    const customer = await http.get(`/customers/${tx.customerId}`);
+  const buy = async () => (await http.post('/transactions').send(body())).body;
+
+  it('are returned to the holder of the purchase key (the delivery has its transaction id)', async () => {
+    const tx = await buy();
+    const customer = await http
+      .get(`/customers/${tx.customerId}`)
+      .set('x-access-key', tx.accessKey);
     expect(customer.body).toEqual({
       id: tx.customerId,
       email: 'ana@example.com',
       fullName: 'Ana Perez',
       phone: '3001234567',
     });
-    const deliveryId = [...world.deliveries.values()][0].id;
-    const delivery = await http.get(`/deliveries/${deliveryId}`);
+    const delivery = await http
+      .get(`/deliveries/${tx.id}`)
+      .set('x-access-key', tx.accessKey);
     expect(delivery.body).toMatchObject({
+      id: tx.id,
       transactionId: tx.id,
       city: 'Bogota',
       status: 'PENDING',
     });
   });
-  it('answers 404 for unknown and malformed ids', async () => {
+
+  it('are refused without a key and with an invalid one', async () => {
+    const tx = await buy();
+    for (const path of [
+      `/customers/${tx.customerId}`,
+      `/deliveries/${tx.id}`,
+    ]) {
+      expect((await http.get(path)).status).toBe(401);
+      expect((await http.get(path).set('x-access-key', 'nope')).status).toBe(
+        401,
+      );
+    }
+  });
+
+  it("never reveal another customer's data, even with a valid key of another purchase", async () => {
+    const mine = await buy();
+    const theirs = await http
+      .post('/transactions')
+      .send(
+        body({
+          idempotencyKey: '55555555-5555-4555-8555-555555555555',
+          customer: {
+            email: 'luis@example.com',
+            fullName: 'Luis Gomez',
+            phone: '3115556666',
+          },
+        }),
+      )
+      .then((r) => r.body);
+    expect(theirs.customerId).not.toBe(mine.customerId);
+    for (const path of [
+      `/customers/${theirs.customerId}`,
+      `/deliveries/${theirs.id}`,
+    ]) {
+      const res = await http.get(path).set('x-access-key', mine.accessKey);
+      expect(res.status).toBe(404);
+      expect(res.text).not.toContain('Luis');
+    }
+  });
+
+  it('answer 404 for unknown and malformed ids', async () => {
+    const tx = await buy();
     for (const path of [
       `/customers/${MISSING}`,
       '/customers/x',
       `/deliveries/${MISSING}`,
       '/deliveries/x',
     ]) {
-      expect((await http.get(path)).status).toBe(404);
+      expect(
+        (await http.get(path).set('x-access-key', tx.accessKey)).status,
+      ).toBe(404);
     }
   });
 });
@@ -257,12 +391,18 @@ describe('Swagger', () => {
         '/health',
         '/payment/terms',
         '/products',
+        '/ready',
         '/products/{id}',
         '/transactions',
         '/transactions/{id}',
       ].sort(),
     );
     const props = res.body.components.schemas.CreateTransactionDto.properties;
+    expect(res.body.components.securitySchemes['checkout-key']).toMatchObject({
+      type: 'apiKey',
+      in: 'header',
+      name: 'x-access-key',
+    });
     expect(Object.keys(props)).toEqual(
       expect.arrayContaining([
         'cardToken',

@@ -51,6 +51,7 @@ export interface Transaction extends Amounts {
 export type NewTransaction = Omit<
   Transaction,
   | 'id'
+  | 'customerId'
   | 'status'
   | 'gatewayTransactionId'
   | 'syncAttempts'

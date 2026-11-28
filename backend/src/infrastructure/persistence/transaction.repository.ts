@@ -1,14 +1,15 @@
-import { and, asc, eq, gte, lt, or, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, or, isNull, lte, sql } from 'drizzle-orm';
 import type { TransactionRepository } from '../../application/ports';
 import { DomainError } from '../../domain/errors';
 import type {
+  CustomerData,
   DeliveryData,
   NewTransaction,
   TransactionStatus,
 } from '../../domain/entities';
 import type { Db } from './database';
 import { Rollback, one, run } from './db-result';
-import { deliveries, products, transactions } from './schema';
+import { customers, deliveries, products, transactions } from './schema';
 
 const RELEASING: TransactionStatus[] = ['DECLINED', 'VOIDED', 'ERROR'];
 
@@ -16,7 +17,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
   constructor(private readonly db: Db) {}
 
   /** Reserves stock and creates the PENDING transaction + delivery in one DB transaction. */
-  create(data: NewTransaction, delivery: DeliveryData) {
+  create(data: NewTransaction, customer: CustomerData, delivery: DeliveryData) {
     return run(() =>
       this.db.transaction(async (tx) => {
         const reserved = await tx
@@ -40,13 +41,23 @@ export class DrizzleTransactionRepository implements TransactionRepository {
               : DomainError.outOfStock(data.productId),
           );
         }
+        // Same DB transaction as the reservation: a purchase that fails leaves the customer untouched.
+        const [stored] = await tx
+          .insert(customers)
+          .values(customer)
+          .onConflictDoUpdate({
+            target: customers.email,
+            set: { fullName: customer.fullName, phone: customer.phone },
+          })
+          .returning();
         const [created] = await tx
           .insert(transactions)
-          .values(data)
+          .values({ ...data, customerId: stored.id })
           .returning();
         await tx
           .insert(deliveries)
-          .values({ ...delivery, transactionId: created.id });
+          // Same id as its transaction: one delivery per purchase, addressable without a lookup.
+          .values({ ...delivery, id: created.id, transactionId: created.id });
         return created;
       }),
     );
@@ -141,7 +152,8 @@ export class DrizzleTransactionRepository implements TransactionRepository {
             lt(transactions.createdAt, olderThan),
           ),
         )
-        .orderBy(asc(transactions.createdAt))
+        // Random on purpose: payments that stay PENDING at the gateway must not starve the others.
+        .orderBy(sql`random()`)
         .limit(limit),
     );
   }

@@ -1,0 +1,2 @@
+ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_status_valid" CHECK ("deliveries"."status" IN ('PENDING', 'CONFIRMED'));--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "transactions_status_valid" CHECK ("transactions"."status" IN ('PENDING', 'APPROVED', 'DECLINED', 'VOIDED', 'ERROR'));

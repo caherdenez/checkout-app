@@ -117,6 +117,33 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(5);
   });
 
+  it.each([
+    ['another amount', { amountInPesos: 1 }],
+    ['another currency', { currency: 'USD' }],
+    ['another reference', { reference: 'someone-else' }],
+  ])(
+    'an inconsistent gateway answer (%s) closes nothing: stays PENDING with the stock reserved',
+    async (_name, over) => {
+      const { useCase, gateway, world, stock } = setup();
+      gateway.create = (i) =>
+        okAsync({
+          gatewayTransactionId: 'gw-x',
+          reference: i.reference,
+          status: 'DECLINED', // would release the stock if it were trusted
+          amountInPesos: i.amountInPesos,
+          currency: 'COP',
+          ...over,
+        });
+      const tx = (await useCase.execute(command()))._unsafeUnwrap();
+      expect(tx).toMatchObject({
+        status: 'PENDING',
+        gatewayTransactionId: null,
+      });
+      expect([...world.transactions.values()][0].status).toBe('PENDING');
+      expect(stock()).toBe(3);
+    },
+  );
+
   it('a retry with the same idempotency key returns the same transaction without charging again', async () => {
     const { useCase, gateway, stock } = setup();
     const first = (await useCase.execute(command()))._unsafeUnwrap();
@@ -124,6 +151,85 @@ describe('CreateTransaction railway', () => {
     expect(again.id).toBe(first.id);
     expect(gateway.calls).toEqual(['create']);
     expect(stock()).toBe(3);
+  });
+
+  it.each([
+    ['another quantity', { quantity: 3 }],
+    ['another product', { productId: '33333333-3333-4333-8333-333333333333' }],
+    [
+      'another customer',
+      {
+        customer: {
+          email: 'other@mail.co',
+          fullName: 'Otro',
+          phone: '3009998888',
+        },
+      },
+    ],
+  ])(
+    'reusing an idempotency key with %s is a conflict, never the old purchase',
+    async (_name, over) => {
+      const { useCase, gateway, world, stock } = setup();
+      await useCase.execute(command());
+      const second = (
+        await useCase.execute(
+          command(over as Partial<CreateTransactionCommand>),
+        )
+      )._unsafeUnwrapErr();
+      expect(second).toEqual({
+        type: 'CONFLICT',
+        message: 'idempotencyKey was already used for a different purchase',
+      });
+      expect(world.transactions.size).toBe(1);
+      expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
+      expect(stock()).toBe(3);
+    },
+  );
+
+  it('a concurrent request with the same key but different data is also a conflict', async () => {
+    const { useCase } = setup();
+    const [a, b] = await Promise.all([
+      useCase.execute(command()),
+      useCase.execute(command({ quantity: 3 })),
+    ]);
+    expect([a.isOk(), b.isOk()].filter(Boolean)).toHaveLength(1);
+    expect([a, b].find((r) => r.isErr())?._unsafeUnwrapErr().type).toBe(
+      'CONFLICT',
+    );
+  });
+
+  it('tells a new purchase from an idempotent retry', async () => {
+    const { useCase } = setup();
+    expect((await useCase.execute(command()))._unsafeUnwrap().replayed).toBe(
+      false,
+    );
+    expect((await useCase.execute(command()))._unsafeUnwrap().replayed).toBe(
+      true,
+    );
+  });
+
+  it('two simultaneous requests with the same key: one purchase, both get it, no error', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    const [a, b] = await Promise.all([
+      useCase.execute(command()),
+      useCase.execute(command()),
+    ]);
+    expect(a._unsafeUnwrap().id).toBe(b._unsafeUnwrap().id);
+    expect(world.transactions.size).toBe(1);
+    expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
+    expect(stock()).toBe(3);
+  });
+
+  it('a persistence failure that is not a duplicate key still surfaces', async () => {
+    const { useCase, transactions, world } = setup();
+    transactions.create = (() =>
+      errAsync(
+        DomainError.persistence(),
+      )) as unknown as typeof transactions.create;
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
+      type: 'PERSISTENCE_ERROR',
+    });
+    expect(world.transactions.size).toBe(0);
   });
 
   it('invalid command: fails before touching anything', async () => {
@@ -154,6 +260,7 @@ describe('CreateTransaction railway', () => {
     ).toEqual({ type: 'OUT_OF_STOCK', productId: PRODUCT });
     expect(gateway.calls).toEqual([]);
     expect(world.transactions.size).toBe(0);
+    expect(world.customers.size).toBe(0); // no personal data stored for a purchase that never happened
     expect(stock()).toBe(5);
   });
 
@@ -209,14 +316,31 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(3);
   });
 
-  it('persistence failing after the gateway answered: error propagates, transaction stays PENDING', async () => {
+  it('persistence failing after the gateway answered: the purchase exists, so it is returned as PENDING for the sync to resolve', async () => {
     const { useCase, transactions, world, stock } = setup();
     transactions.failUpdateStatus = true;
-    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
-      type: 'PERSISTENCE_ERROR',
+    expect((await useCase.execute(command()))._unsafeUnwrap()).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: null,
     });
     expect([...world.transactions.values()][0].status).toBe('PENDING');
     expect(stock()).toBe(3);
+  });
+
+  it('database fully down after the charge: the error surfaces', async () => {
+    const { useCase, transactions } = setup();
+    transactions.failUpdateStatus = true;
+    transactions.findByReference = ((ref: string) => {
+      // first lookup (idempotency) works; the one after the failure does not
+      transactions.findByReference = (() =>
+        errAsync(
+          DomainError.persistence(),
+        )) as unknown as typeof transactions.findByReference;
+      return okAsync(null);
+    }) as unknown as typeof transactions.findByReference;
+    expect((await useCase.execute(command()))._unsafeUnwrapErr()).toEqual({
+      type: 'PERSISTENCE_ERROR',
+    });
   });
 });
 

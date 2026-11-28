@@ -18,7 +18,8 @@ import { CURRENCY } from './create-transaction';
  *        -> ask the gateway (by gateway id, or by reference when we never got one)
  *        -> verify reference, amount and currency (mismatch: ERROR, never approve)
  *        -> APPROVED: approve | DECLINED/VOIDED/ERROR: close and release the stock
- *           PENDING (or unknown to the gateway): count an attempt; too many attempts or too old: ERROR
+ *           PENDING at the gateway: stay PENDING, stock kept (it may still be charged)
+ *           unknown to the gateway: count an attempt; too many attempts or too old: ERROR + release
  *   gateway unreachable (ambiguous): keep the current state, try again on the next sync
  */
 export class SyncTransactionStatus {
@@ -50,7 +51,7 @@ export class SyncTransactionStatus {
     tx: Transaction,
     gw: GatewayTransaction | null,
   ): ResultAsync<Transaction, DomainError> {
-    if (gw === null) return this.stillPending(tx);
+    if (gw === null) return this.unknownToGateway(tx);
     return verifyGatewayTransaction(tx, gw, CURRENCY).match(
       (verified) => this.settle(tx, verified),
       // The gateway describes another payment: never approve on inconsistent data.
@@ -66,7 +67,7 @@ export class SyncTransactionStatus {
       case 'APPROVED':
         return this.transactions.approve(tx.id, gw.gatewayTransactionId);
       case 'PENDING':
-        return this.stillPending(tx, gw.gatewayTransactionId);
+        return this.keepPending(tx, gw.gatewayTransactionId);
       default: // DECLINED, VOIDED or ERROR: closes it and releases the reserved stock
         return this.transactions.updateStatus(
           tx.id,
@@ -76,33 +77,45 @@ export class SyncTransactionStatus {
     }
   }
 
-  private stillPending(
+  /**
+   * The gateway KNOWS this payment and says it is still PENDING: it may yet be approved and charged,
+   * so the reservation is never released here, however long it takes. It only records the attempt
+   * and remembers the gateway id.
+   */
+  private keepPending(
     tx: Transaction,
-    gatewayTransactionId?: string,
+    gatewayTransactionId: string,
   ): ResultAsync<Transaction, DomainError> {
-    const now = this.now();
     return this.transactions
-      .registerSyncAttempt(tx.id, now, SYNC_MIN_INTERVAL_MS)
-      .andThen((counted) => {
-        if (counted.status !== 'PENDING') return okAsync(counted); // resolved meanwhile
-        if (
-          attemptsExhausted(counted.syncAttempts) ||
-          isStale(counted.createdAt, now)
-        ) {
-          return this.transactions.updateStatus(
-            tx.id,
-            'ERROR',
-            gatewayTransactionId,
-          );
-        }
-        return gatewayTransactionId && !counted.gatewayTransactionId
+      .registerSyncAttempt(tx.id, this.now(), SYNC_MIN_INTERVAL_MS)
+      .andThen((counted) =>
+        counted.status === 'PENDING' && !counted.gatewayTransactionId
           ? this.transactions.updateStatus(
               tx.id,
               'PENDING',
               gatewayTransactionId,
             )
-          : okAsync(counted);
-      });
+          : okAsync(counted),
+      );
+  }
+
+  /**
+   * The gateway has no payment with our reference: the create call never arrived. Only then, after
+   * enough attempts or too much time, is it safe to close it as ERROR and release the stock.
+   */
+  private unknownToGateway(
+    tx: Transaction,
+  ): ResultAsync<Transaction, DomainError> {
+    const now = this.now();
+    return this.transactions
+      .registerSyncAttempt(tx.id, now, SYNC_MIN_INTERVAL_MS)
+      .andThen((counted) =>
+        counted.status === 'PENDING' &&
+        (attemptsExhausted(counted.syncAttempts) ||
+          isStale(counted.createdAt, now))
+          ? this.transactions.updateStatus(tx.id, 'ERROR')
+          : okAsync(counted),
+      );
   }
 
   /**

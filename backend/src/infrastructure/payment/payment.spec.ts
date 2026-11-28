@@ -329,7 +329,7 @@ describe('PaymentModule', () => {
   });
 
   it('builds the gateway from PAYMENT_* variables', async () => {
-    Object.assign(process.env, ENV, { PAYMENT_TIMEOUT_MS: '500' });
+    Object.assign(process.env, ENV, { PAYMENT_TIMEOUT_MS: '1500' });
     const ref = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -356,6 +356,22 @@ describe('PaymentModule', () => {
       )._unsafeUnwrap().personalDataAuth.token,
     ).toBe('pda');
   });
+  it.each(['abc', '0', '-5', '999', '60001', '1500.5'])(
+    'rejects PAYMENT_TIMEOUT_MS=%s at boot',
+    async (value) => {
+      Object.assign(process.env, ENV, { PAYMENT_TIMEOUT_MS: value });
+      await expect(
+        Test.createTestingModule({
+          imports: [
+            ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+            PaymentModule,
+          ],
+        }).compile(),
+      ).rejects.toThrow(
+        'PAYMENT_TIMEOUT_MS must be an integer between 1000 and 60000',
+      );
+    },
+  );
   it('fails fast when a variable is empty', async () => {
     Object.assign(process.env, ENV, { PAYMENT_PUBLIC_KEY: '' });
     await expect(

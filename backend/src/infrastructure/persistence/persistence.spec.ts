@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { openTestDb } from '../../../test/test-db';
 import type { Db } from './database';
+import { DbReadiness } from './db-readiness';
 import { DrizzleCustomerRepository } from './customer.repository';
 import { DrizzleDeliveryRepository } from './delivery.repository';
 import { DrizzleProductRepository } from './product.repository';
-import { deliveries, products, transactions } from './schema';
+import { customers, deliveries, products, transactions } from './schema';
 import { seedProducts } from './seed-data';
 import { DrizzleTransactionRepository } from './transaction.repository';
 
@@ -33,34 +34,43 @@ beforeAll(async () => {
 });
 afterAll(() => close());
 
-const newTx = async (
+const buyer = { email: 'a@b.co', fullName: 'Ana', phone: '300' };
+const amounts = {
+  subtotalInPesos: 1,
+  baseFeeInPesos: 1,
+  deliveryFeeInPesos: 1,
+  totalInPesos: 3,
+};
+const place = (
   productId: string,
   quantity: number,
   reference: string,
-) => {
-  const customer = (
-    await customerRepo.upsertByEmail({
-      email: 'a@b.co',
-      fullName: 'Ana',
-      phone: '300',
-    })
-  )._unsafeUnwrap();
-  return (
-    await txRepo.create(
-      {
-        reference,
-        productId,
-        customerId: customer.id,
-        quantity,
-        subtotalInPesos: 1,
-        baseFeeInPesos: 1,
-        deliveryFeeInPesos: 1,
-        totalInPesos: 3,
-      },
-      delivery,
-    )
-  )._unsafeUnwrap();
-};
+  customer = buyer,
+) =>
+  txRepo.create(
+    { reference, productId, quantity, ...amounts },
+    customer,
+    delivery,
+  );
+const newTx = async (productId: string, quantity: number, reference: string) =>
+  (await place(productId, quantity, reference))._unsafeUnwrap();
+
+const stockOf = async (id: string) =>
+  (await productRepo.findById(id))._unsafeUnwrap().stock;
+
+describe('DbReadiness', () => {
+  it('is ready when the database answers and the schema exists', async () => {
+    expect(await new DbReadiness(db).isReady()).toBe(true);
+  });
+  it('is not ready when the database fails (down, or not migrated)', async () => {
+    const broken = {
+      execute: () => Promise.reject(new Error('connection refused')),
+    };
+    expect(await new DbReadiness(broken as unknown as Db).isReady()).toBe(
+      false,
+    );
+  });
+});
 
 describe('ProductRepository', () => {
   it('lists and finds products', async () => {
@@ -84,35 +94,16 @@ describe('ProductRepository', () => {
 });
 
 describe('CustomerRepository', () => {
-  it('upserts by email and finds by id', async () => {
-    const first = (
-      await customerRepo.upsertByEmail({
-        email: 'x@y.co',
-        fullName: 'X',
-        phone: '1',
-      })
-    )._unsafeUnwrap();
-    const again = (
-      await customerRepo.upsertByEmail({
-        email: 'x@y.co',
-        fullName: 'X2',
-        phone: '2',
-      })
-    )._unsafeUnwrap();
-    expect(again.id).toBe(first.id);
+  it('finds a customer by id and returns NOT_FOUND otherwise', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-customer-find');
     expect(
-      (await customerRepo.findById(first.id))._unsafeUnwrap().fullName,
-    ).toBe('X2');
-  });
-  it('returns NOT_FOUND for unknown customer', async () => {
+      (await customerRepo.findById(tx.customerId))._unsafeUnwrap().email,
+    ).toBe('a@b.co');
     expect((await customerRepo.findById(MISSING))._unsafeUnwrapErr().type).toBe(
       'NOT_FOUND',
     );
   });
 });
-
-const stockOf = async (id: string) =>
-  (await productRepo.findById(id))._unsafeUnwrap().stock;
 
 describe('TransactionRepository', () => {
   it('create reserves stock and stores a PENDING transaction with its delivery', async () => {
@@ -132,54 +123,58 @@ describe('TransactionRepository', () => {
     await expect(newTx(productId, before + 1, 'ref-oos')).rejects.toBeDefined();
     expect(await stockOf(productId)).toBe(before);
     expect(await count()).toBe(txsBefore);
-    const customer = (
-      await customerRepo.upsertByEmail({
-        email: 'a@b.co',
-        fullName: 'Ana',
-        phone: '300',
-      })
-    )._unsafeUnwrap();
     const err = (
-      await txRepo.create(
-        {
-          reference: 'ref-oos-2',
-          productId,
-          customerId: customer.id,
-          quantity: before + 1,
-          subtotalInPesos: 1,
-          baseFeeInPesos: 1,
-          deliveryFeeInPesos: 1,
-          totalInPesos: 3,
-        },
-        delivery,
-      )
+      await place(productId, before + 1, 'ref-oos-2')
     )._unsafeUnwrapErr();
     expect(err).toEqual({ type: 'OUT_OF_STOCK', productId });
   });
   it('create fails with NOT_FOUND for an unknown product', async () => {
-    const customer = (
-      await customerRepo.upsertByEmail({
-        email: 'a@b.co',
-        fullName: 'Ana',
-        phone: '300',
+    const err = (await place(MISSING, 1, 'ref-nop'))._unsafeUnwrapErr();
+    expect(err).toEqual({ type: 'NOT_FOUND', entity: 'Product', id: MISSING });
+  });
+  it('a purchase that fails stores no customer and changes none', async () => {
+    const known = (await newTx(seedProducts[1].id, 1, 'ref-known')).customerId;
+    const stranger = { email: 'new@person.co', fullName: 'New', phone: '1' };
+    const count = async () => (await db.select().from(customers)).length;
+    const before = await count();
+    // out of stock and unknown product: both roll back, customer included
+    expect(
+      (await place(seedProducts[3].id, 999, 'ref-fail-1', stranger)).isErr(),
+    ).toBe(true);
+    expect((await place(MISSING, 1, 'ref-fail-2', stranger)).isErr()).toBe(
+      true,
+    );
+    // an existing customer's data is not overwritten by a purchase that fails
+    expect(
+      (
+        await place(seedProducts[3].id, 999, 'ref-fail-3', {
+          ...buyer,
+          fullName: 'Hacked',
+        })
+      ).isErr(),
+    ).toBe(true);
+    expect(await count()).toBe(before);
+    expect((await customerRepo.findById(known))._unsafeUnwrap().fullName).toBe(
+      'Ana',
+    );
+  });
+  it('a successful purchase creates the customer, and a later one updates it by email', async () => {
+    const first = await newTx(seedProducts[1].id, 1, 'ref-cust-1');
+    const again = (
+      await place(seedProducts[1].id, 1, 'ref-cust-2', {
+        ...buyer,
+        fullName: 'Ana M',
+        phone: '999',
       })
     )._unsafeUnwrap();
-    const err = (
-      await txRepo.create(
-        {
-          reference: 'ref-nop',
-          productId: MISSING,
-          customerId: customer.id,
-          quantity: 1,
-          subtotalInPesos: 1,
-          baseFeeInPesos: 1,
-          deliveryFeeInPesos: 1,
-          totalInPesos: 3,
-        },
-        delivery,
-      )
-    )._unsafeUnwrapErr();
-    expect(err).toEqual({ type: 'NOT_FOUND', entity: 'Product', id: MISSING });
+    expect(again.customerId).toBe(first.customerId);
+    expect(
+      (await customerRepo.findById(first.customerId))._unsafeUnwrap(),
+    ).toMatchObject({
+      email: 'a@b.co',
+      fullName: 'Ana M',
+      phone: '999',
+    });
   });
   it('finds a transaction by reference, or null', async () => {
     const tx = await newTx(seedProducts[1].id, 1, 'ref-by-reference');
@@ -213,7 +208,7 @@ describe('TransactionRepository', () => {
         .type,
     ).toBe('NOT_FOUND');
   });
-  it('findStalePending returns only old PENDING transactions, oldest first', async () => {
+  it('findStalePending returns only old PENDING transactions', async () => {
     const old = await newTx(seedProducts[1].id, 1, 'ref-stale-old');
     const fresh = await newTx(seedProducts[1].id, 1, 'ref-stale-fresh');
     const done = await newTx(seedProducts[1].id, 1, 'ref-stale-done');
@@ -326,27 +321,7 @@ describe('TransactionRepository', () => {
   it('concurrent creates for the last unit: exactly one reserves it', async () => {
     const productId = seedProducts[3].id;
     const stock = await stockOf(productId);
-    const customer = (
-      await customerRepo.upsertByEmail({
-        email: 'a@b.co',
-        fullName: 'Ana',
-        phone: '300',
-      })
-    )._unsafeUnwrap();
-    const attempt = (reference: string) =>
-      txRepo.create(
-        {
-          reference,
-          productId,
-          customerId: customer.id,
-          quantity: stock,
-          subtotalInPesos: 1,
-          baseFeeInPesos: 1,
-          deliveryFeeInPesos: 1,
-          totalInPesos: 3,
-        },
-        delivery,
-      );
+    const attempt = (reference: string) => place(productId, stock, reference);
     const results = await Promise.all([attempt('race-1'), attempt('race-2')]);
     expect(results.filter((r) => r.isOk())).toHaveLength(1);
     expect(results.find((r) => r.isErr())?._unsafeUnwrapErr().type).toBe(
@@ -360,6 +335,21 @@ describe('TransactionRepository', () => {
         .update(products)
         .set({ stock: -1 })
         .where(eq(products.id, seedProducts[1].id)),
+    ).rejects.toBeDefined();
+  });
+  it('the database refuses states the domain does not know', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-bad-status');
+    await expect(
+      db
+        .update(transactions)
+        .set({ status: 'BOGUS' as never })
+        .where(eq(transactions.id, tx.id)),
+    ).rejects.toBeDefined();
+    await expect(
+      db
+        .update(deliveries)
+        .set({ status: 'SHIPPED' })
+        .where(eq(deliveries.transactionId, tx.id)),
     ).rejects.toBeDefined();
   });
   it('rejects duplicate references and does not keep the reservation', async () => {

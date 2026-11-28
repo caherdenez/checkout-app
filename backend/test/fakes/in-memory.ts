@@ -45,14 +45,6 @@ export class FakeCustomers implements CustomerRepository {
   findById(id: string) {
     return found('Customer', id, this.w.customers.get(id));
   }
-  upsertByEmail(data: Omit<Customer, 'id'>) {
-    const existing = [...this.w.customers.values()].find(
-      (c) => c.email === data.email,
-    );
-    const customer = { ...data, id: existing?.id ?? randomUUID() };
-    this.w.customers.set(customer.id, customer);
-    return okAsync(customer);
-  }
 }
 
 export class FakeDeliveries implements DeliveryRepository {
@@ -71,7 +63,8 @@ export class FakeTransactions implements TransactionRepository {
 
   create(
     data: Parameters<TransactionRepository['create']>[0],
-    delivery: Parameters<TransactionRepository['create']>[1],
+    customer: Parameters<TransactionRepository['create']>[1],
+    delivery: Parameters<TransactionRepository['create']>[2],
   ) {
     const product = this.w.products.get(data.productId);
     if (!product)
@@ -86,9 +79,16 @@ export class FakeTransactions implements TransactionRepository {
       return errAsync(DomainError.persistence());
     }
     product.stock -= data.quantity; // reservation
+    // the customer is stored only now that the purchase can no longer fail
+    const known = [...this.w.customers.values()].find(
+      (c) => c.email === customer.email,
+    );
+    const stored: Customer = { ...customer, id: known?.id ?? randomUUID() };
+    this.w.customers.set(stored.id, stored);
     const now = new Date();
     const tx: Transaction = {
       ...data,
+      customerId: stored.id,
       id: randomUUID(),
       status: 'PENDING',
       gatewayTransactionId: null,
@@ -100,7 +100,7 @@ export class FakeTransactions implements TransactionRepository {
     this.w.transactions.set(tx.id, tx);
     const d: Delivery = {
       ...delivery,
-      id: randomUUID(),
+      id: tx.id,
       transactionId: tx.id,
       status: 'PENDING',
     };

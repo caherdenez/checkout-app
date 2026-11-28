@@ -24,7 +24,6 @@ export interface ProductRepository {
 
 export interface CustomerRepository {
   findById(id: string): Res<Customer>;
-  upsertByEmail(data: CustomerData): Res<Customer>;
 }
 
 export interface DeliveryRepository {
@@ -33,10 +32,15 @@ export interface DeliveryRepository {
 
 export interface TransactionRepository {
   /**
-   * One DB transaction: reserves stock (UPDATE ... WHERE stock >= qty), creates the PENDING
-   * transaction and its delivery. OUT_OF_STOCK / NOT_FOUND (product) leave nothing behind.
+   * One DB transaction: reserves stock (UPDATE ... WHERE stock >= qty), creates or updates the
+   * customer (by email), creates the PENDING transaction and its delivery. OUT_OF_STOCK / NOT_FOUND
+   * (product) leave nothing behind: no customer is stored or changed for a purchase that never was.
    */
-  create(data: NewTransaction, delivery: DeliveryData): Res<Transaction>;
+  create(
+    data: NewTransaction,
+    customer: CustomerData,
+    delivery: DeliveryData,
+  ): Res<Transaction>;
   findById(id: string): Res<Transaction>;
   /** null when no transaction has that reference (used for idempotent retries). */
   findByReference(reference: string): Res<Transaction | null>;
@@ -58,7 +62,7 @@ export interface TransactionRepository {
     now: Date,
     minIntervalMs: number,
   ): Res<Transaction>;
-  /** PENDING transactions created before `olderThan` (their stock is still reserved). */
+  /** Up to `limit` PENDING transactions created before `olderThan`, in random order. */
   findStalePending(olderThan: Date, limit: number): Res<Transaction[]>;
   /** PENDING -> APPROVED and delivery CONFIRMED (stores the gateway id when given). Stock was reserved by create(). Idempotent. */
   approve(id: string, gatewayTransactionId?: string): Res<Transaction>;

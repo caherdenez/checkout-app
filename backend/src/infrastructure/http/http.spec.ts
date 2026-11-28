@@ -275,6 +275,7 @@ describe('error handling', () => {
       'Product not found',
     ],
     [{ type: 'OUT_OF_STOCK', productId: 'p1' }, 409, 'Product is out of stock'],
+    [{ type: 'CONFLICT', message: 'key reused' }, 409, 'key reused'],
     [
       {
         type: 'GATEWAY_ERROR',

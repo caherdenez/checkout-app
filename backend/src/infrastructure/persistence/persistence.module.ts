@@ -13,7 +13,9 @@ import {
   TRANSACTION_REPOSITORY,
 } from '../../application/ports';
 import { DrizzleCustomerRepository } from './customer.repository';
+import { READINESS } from '../readiness';
 import { createDb, DB, type Db } from './database';
+import { DbReadiness } from './db-readiness';
 import { DrizzleDeliveryRepository } from './delivery.repository';
 import { DrizzleProductRepository } from './product.repository';
 import { DrizzleTransactionRepository } from './transaction.repository';
@@ -30,6 +32,11 @@ const POOL = Symbol('POOL');
         createDb(config.getOrThrow<string>('DATABASE_URL')),
     },
     { provide: DB, inject: [POOL], useFactory: (p: { db: Db }) => p.db },
+    {
+      provide: READINESS,
+      inject: [DB],
+      useFactory: (db: Db) => new DbReadiness(db),
+    },
     {
       provide: PRODUCT_REPOSITORY,
       inject: [DB],
@@ -52,6 +59,7 @@ const POOL = Symbol('POOL');
     },
   ],
   exports: [
+    READINESS,
     PRODUCT_REPOSITORY,
     CUSTOMER_REPOSITORY,
     DELIVERY_REPOSITORY,

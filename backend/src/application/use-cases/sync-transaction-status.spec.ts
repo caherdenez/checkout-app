@@ -44,13 +44,13 @@ const setup = () => {
         {
           reference: 'ref-1',
           productId: PRODUCT,
-          customerId: 'c1',
           quantity: 2,
           subtotalInPesos: 200_000,
           baseFeeInPesos: 3_000,
           deliveryFeeInPesos: 8_000,
           totalInPesos: 211_000,
         },
+        { email: 'a@b.co', fullName: 'Ana', phone: '300' },
         delivery,
       )
     )._unsafeUnwrap();
@@ -188,26 +188,29 @@ describe('SyncTransactionStatus railway', () => {
     expect(tx(id)).toMatchObject({ status: 'PENDING', syncAttempts: 1 });
   });
 
-  it('after the maximum attempts still PENDING: ERROR and the stock is released', async () => {
+  it('PENDING at the gateway never releases the stock, however many attempts or how long it takes', async () => {
     const { sync, gateway, place, report, tx, stock, advance } = setup();
     const id = await place('gw-1');
     gateway.get = () => report({ status: 'PENDING' });
-    for (let i = 1; i < SYNC_MAX_ATTEMPTS; i++) {
+    for (let i = 0; i < SYNC_MAX_ATTEMPTS + 3; i++) {
       expect((await sync.execute(id))._unsafeUnwrap().status).toBe('PENDING');
       advance(SYNC_MIN_INTERVAL_MS);
     }
-    expect((await sync.execute(id))._unsafeUnwrap().status).toBe('ERROR');
-    expect(tx(id).syncAttempts).toBe(SYNC_MAX_ATTEMPTS);
-    expect(stock()).toBe(5);
+    advance(PENDING_TTL_MS * 4); // far beyond the TTL
+    expect((await sync.execute(id))._unsafeUnwrap().status).toBe('PENDING');
+    expect(tx(id).syncAttempts).toBeGreaterThan(SYNC_MAX_ATTEMPTS);
+    expect(stock()).toBe(3); // still reserved: the customer may yet be charged
   });
 
-  it('older than the TTL and still PENDING: ERROR even with few attempts', async () => {
+  it('PENDING at the gateway but approved later: still approves (the stock was never released)', async () => {
     const { sync, gateway, place, report, stock, advance } = setup();
     const id = await place('gw-1');
     gateway.get = () => report({ status: 'PENDING' });
-    advance(PENDING_TTL_MS);
-    expect((await sync.execute(id))._unsafeUnwrap().status).toBe('ERROR');
-    expect(stock()).toBe(5);
+    advance(PENDING_TTL_MS * 2);
+    await sync.execute(id);
+    gateway.get = () => report({ status: 'APPROVED' });
+    expect((await sync.execute(id))._unsafeUnwrap().status).toBe('APPROVED');
+    expect(stock()).toBe(3);
   });
 
   it('unknown to the gateway (the create never arrived): counts attempts, then ERROR and release', async () => {
@@ -219,6 +222,14 @@ describe('SyncTransactionStatus railway', () => {
     }
     expect((await sync.execute(id))._unsafeUnwrap().status).toBe('ERROR');
     expect(tx(id).syncAttempts).toBe(SYNC_MAX_ATTEMPTS);
+    expect(stock()).toBe(5);
+  });
+
+  it('unknown to the gateway and older than the TTL: ERROR even with few attempts', async () => {
+    const { sync, place, stock, advance } = setup(); // default find() answers null
+    const id = await place();
+    advance(PENDING_TTL_MS);
+    expect((await sync.execute(id))._unsafeUnwrap().status).toBe('ERROR');
     expect(stock()).toBe(5);
   });
 
