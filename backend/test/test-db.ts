@@ -12,6 +12,7 @@ const withDatabase = (url: string, name: string) => {
 /** Separate `<db>_test` database on the same server, created and migrated on demand. */
 export async function openTestDb(): Promise<{
   db: Db;
+  url: string;
   close: () => Promise<void>;
 }> {
   const url = process.env.DATABASE_URL;

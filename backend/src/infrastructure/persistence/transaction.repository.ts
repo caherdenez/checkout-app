@@ -10,12 +10,36 @@ import type { Db } from './database';
 import { Rollback, one, run } from './db-result';
 import { deliveries, products, transactions } from './schema';
 
+const RELEASING: TransactionStatus[] = ['DECLINED', 'VOIDED', 'ERROR'];
+
 export class DrizzleTransactionRepository implements TransactionRepository {
   constructor(private readonly db: Db) {}
 
+  /** Reserves stock and creates the PENDING transaction + delivery in one DB transaction. */
   create(data: NewTransaction, delivery: DeliveryData) {
     return run(() =>
       this.db.transaction(async (tx) => {
+        const reserved = await tx
+          .update(products)
+          .set({ stock: sql`${products.stock} - ${data.quantity}` })
+          .where(
+            and(
+              eq(products.id, data.productId),
+              gte(products.stock, data.quantity),
+            ),
+          )
+          .returning({ id: products.id });
+        if (reserved.length === 0) {
+          const exists = await tx
+            .select({ id: products.id })
+            .from(products)
+            .where(eq(products.id, data.productId));
+          throw new Rollback(
+            exists.length === 0
+              ? DomainError.notFound('Product', data.productId)
+              : DomainError.outOfStock(data.productId),
+          );
+        }
         const [created] = await tx
           .insert(transactions)
           .values(data)
@@ -30,47 +54,45 @@ export class DrizzleTransactionRepository implements TransactionRepository {
 
   findById(id: string) {
     return run(async () =>
-      one(
-        'Transaction',
-        id,
-        await this.db
-          .select()
-          .from(transactions)
-          .where(eq(transactions.id, id)),
-      ),
+      one('Transaction', id, await this.select(this.db, id)),
     );
   }
 
+  /**
+   * Moves a PENDING transaction to `status`. DECLINED/VOIDED/ERROR give the reserved stock back,
+   * once: the update only matches PENDING rows. Final or missing rows are returned untouched.
+   */
   updateStatus(
     id: string,
-    status: TransactionStatus,
+    status: Exclude<TransactionStatus, 'APPROVED'>,
     gatewayTransactionId?: string,
   ) {
-    return run(async () => {
-      const updated = await this.db
-        .update(transactions)
-        .set({
-          status,
-          updatedAt: new Date(),
-          ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
-        })
-        .where(and(eq(transactions.id, id), eq(transactions.status, 'PENDING')))
-        .returning();
-      // Already final (or missing): return the stored row untouched, so repeated syncs are no-ops.
-      return (
-        updated[0] ??
-        one(
-          'Transaction',
-          id,
-          await this.db
-            .select()
-            .from(transactions)
-            .where(eq(transactions.id, id)),
-        )
-      );
-    });
+    return run(() =>
+      this.db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(transactions)
+          .set({
+            status,
+            updatedAt: new Date(),
+            ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
+          })
+          .where(
+            and(eq(transactions.id, id), eq(transactions.status, 'PENDING')),
+          )
+          .returning();
+        if (!updated) return one('Transaction', id, await this.select(tx, id));
+        if (RELEASING.includes(status)) {
+          await tx
+            .update(products)
+            .set({ stock: sql`${products.stock} + ${updated.quantity}` })
+            .where(eq(products.id, updated.productId));
+        }
+        return updated;
+      }),
+    );
   }
 
+  /** PENDING -> APPROVED and delivery CONFIRMED; stock was already reserved by create(). */
   approve(id: string) {
     return run(() =>
       this.db.transaction(async (tx) => {
@@ -83,21 +105,8 @@ export class DrizzleTransactionRepository implements TransactionRepository {
             .where(eq(transactions.id, id))
             .for('update'),
         );
-        // Only PENDING can be approved; any final status (APPROVED, DECLINED...) is returned untouched.
+        // Only PENDING can be approved; any final status is returned untouched.
         if (current.status !== 'PENDING') return current;
-
-        const stock = await tx
-          .update(products)
-          .set({ stock: sql`${products.stock} - ${current.quantity}` })
-          .where(
-            and(
-              eq(products.id, current.productId),
-              gte(products.stock, current.quantity),
-            ),
-          )
-          .returning({ id: products.id });
-        if (stock.length === 0)
-          throw new Rollback(DomainError.outOfStock(current.productId));
 
         await tx
           .update(deliveries)
@@ -111,5 +120,9 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         return approved;
       }),
     );
+  }
+
+  private select(db: Pick<Db, 'select'>, id: string) {
+    return db.select().from(transactions).where(eq(transactions.id, id));
   }
 }
