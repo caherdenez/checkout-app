@@ -56,6 +56,15 @@ A `DECLINED` payment is a normal result (200 with `status: "DECLINED"`), not an 
 Use case tests run against in-memory fakes (`backend/test/fakes`), without Nest or a database:
 one test per exit of the railway.
 
+## Payment acceptance
+
+The gateway requires the customer to accept two contracts before paying: the merchant terms and the
+personal data authorization. `GET /payment/terms` (use case `GetPaymentTerms`) returns, for each
+one, a token and the link to its text. The frontend shows both with a checkbox each and sends the two
+tokens back in `POST /transactions`; the backend forwards them to the gateway. Tokens expire, so they
+are never cached. If a token has expired the gateway rejects the payment, the transaction ends in
+`ERROR` (stock released) and the client starts a new attempt with a new idempotency key.
+
 ## Security (backend)
 
 - **Card data:** the card number and CVC never reach the API. Cards are tokenized in the browser;

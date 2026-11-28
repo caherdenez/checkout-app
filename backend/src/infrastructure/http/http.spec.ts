@@ -45,6 +45,8 @@ const validBody = () => ({
   productId: '11111111-1111-4111-8111-111111111111',
   quantity: 2,
   cardToken: 'tok_test_abc',
+  acceptanceToken: 'acc_token',
+  personalDataAuthToken: 'pda_token',
   customer: { email: 'a@b.co', fullName: 'Ana', phone: '3001234567' },
   delivery: {
     address: 'Calle 1',
@@ -154,6 +156,18 @@ describe('card data contract', () => {
     expect(res.text).not.toContain(CVC);
     await app.close();
   });
+
+  it.each(['acceptanceToken', 'personalDataAuthToken'])(
+    'requires %s',
+    async (field) => {
+      const app = await start();
+      const body: Record<string, unknown> = validBody();
+      delete body[field];
+      const res = await request(app.getHttpServer()).post('/echo').send(body);
+      expect(res.status).toBe(400);
+      await app.close();
+    },
+  );
 
   it('rejects a malformed body', async () => {
     const app = await start();

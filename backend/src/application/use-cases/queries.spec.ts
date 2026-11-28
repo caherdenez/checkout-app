@@ -1,10 +1,17 @@
 import {
   FakeCustomers,
   FakeDeliveries,
+  FakeGateway,
   FakeProducts,
   World,
 } from '../../../test/fakes/in-memory';
-import { GetCustomer, GetDelivery, GetProduct, GetProducts } from './queries';
+import {
+  GetCustomer,
+  GetDelivery,
+  GetPaymentTerms,
+  GetProduct,
+  GetProducts,
+} from './queries';
 
 const world = new World();
 world.products.set('p1', {
@@ -72,5 +79,12 @@ describe('query use cases', () => {
         await new GetDelivery(new FakeDeliveries(world)).execute('x')
       )._unsafeUnwrapErr().type,
     ).toBe('NOT_FOUND');
+  });
+  it('GetPaymentTerms returns both contracts to show the customer', async () => {
+    const terms = (
+      await new GetPaymentTerms(new FakeGateway()).execute()
+    )._unsafeUnwrap();
+    expect(terms.terms.permalink).toBe('https://terms.test/a');
+    expect(terms.personalDataAuth.permalink).toBe('https://terms.test/b');
   });
 });

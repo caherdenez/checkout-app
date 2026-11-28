@@ -10,6 +10,7 @@ import type {
   TransactionRepository,
 } from '../../src/application/ports';
 import type {
+  AcceptanceTerms,
   Customer,
   Delivery,
   Product,
@@ -162,7 +163,10 @@ export class FakeTransactions implements TransactionRepository {
 /** Scriptable gateway: set the fields before calling the use case, inspect `calls` after. */
 export class FakeGateway implements PaymentGateway {
   calls: string[] = [];
-  acceptance: Res<string> = okAsync('acc_token');
+  terms: Res<AcceptanceTerms> = okAsync({
+    terms: { token: 'acc_token', permalink: 'https://terms.test/a' },
+    personalDataAuth: { token: 'pda_token', permalink: 'https://terms.test/b' },
+  });
   create: (input: {
     reference: string;
     amountInPesos: number;
@@ -177,9 +181,9 @@ export class FakeGateway implements PaymentGateway {
   get: Res<GatewayTransaction> = errAsync(DomainError.gateway('not scripted'));
   find: Res<GatewayTransaction | null> = okAsync(null);
 
-  getAcceptanceToken() {
+  getAcceptance() {
     this.calls.push('acceptance');
-    return this.acceptance;
+    return this.terms;
   }
   createTransaction(input: Parameters<PaymentGateway['createTransaction']>[0]) {
     this.calls.push('create');

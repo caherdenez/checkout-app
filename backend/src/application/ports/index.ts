@@ -1,6 +1,7 @@
 import type { ResultAsync } from 'neverthrow';
 import type { DomainError } from '../../domain/errors';
 import type {
+  AcceptanceTerms,
   GatewayTransaction,
   Customer,
   CustomerData,
@@ -64,8 +65,8 @@ export interface TransactionRepository {
 }
 
 export interface PaymentGateway {
-  /** Fresh token per transaction: they expire, never cache. */
-  getAcceptanceToken(): Res<string>;
+  /** The two contracts to show the customer. Tokens expire: fetch fresh ones, never cache. */
+  getAcceptance(): Res<AcceptanceTerms>;
   /**
    * Amounts are whole COP pesos; the adapter converts to the gateway's cents (x100), signs the
    * request and never sees card data (only the client-side card token).
@@ -77,7 +78,9 @@ export interface PaymentGateway {
     currency: string;
     customerEmail: string;
     cardToken: string;
+    /** Tokens of the two contracts the customer accepted. */
     acceptanceToken: string;
+    personalDataAuthToken: string;
   }): Res<GatewayTransaction>;
   getTransaction(gatewayTransactionId: string): Res<GatewayTransaction>;
   /** null when the gateway has no transaction for that reference. */

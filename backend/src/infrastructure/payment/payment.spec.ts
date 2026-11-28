@@ -34,6 +34,7 @@ const input = {
   customerEmail: 'a@b.co',
   cardToken: 'tok_test_123',
   acceptanceToken: 'acc_123',
+  personalDataAuthToken: 'pda_123',
 };
 
 beforeAll(() => nock.disableNetConnect());
@@ -53,24 +54,56 @@ describe('integritySignature', () => {
   });
 });
 
-describe('getAcceptanceToken', () => {
-  it('reads the presigned acceptance token with the public key only', async () => {
-    const scope = nock(BASE, { badheaders: ['authorization'] })
-      .get('/merchants/pub_test_key')
+describe('getAcceptance', () => {
+  it('reads both acceptance contracts with the public key only', async () => {
+    const scope = nock(BASE, {
+      reqheaders: { 'x-merchant-public-key': 'pub_test_key' },
+      badheaders: ['authorization'],
+    })
+      .get('/merchants/info')
       .reply(200, {
-        data: { presigned_acceptance: { acceptance_token: 'acc_123' } },
+        data: {
+          presigned_acceptance: {
+            acceptance_token: 'acc_123',
+            permalink: 'https://terms.test/a',
+            type: 'END_USER_POLICY',
+          },
+          presigned_personal_data_auth: {
+            acceptance_token: 'pda_123',
+            permalink: 'https://terms.test/b',
+            type: 'PERSONAL_DATA_AUTH',
+          },
+        },
       });
-    expect((await gateway.getAcceptanceToken())._unsafeUnwrap()).toBe(
-      'acc_123',
-    );
+    expect((await gateway.getAcceptance())._unsafeUnwrap()).toEqual({
+      terms: { token: 'acc_123', permalink: 'https://terms.test/a' },
+      personalDataAuth: { token: 'pda_123', permalink: 'https://terms.test/b' },
+    });
     expect(scope.isDone()).toBe(true);
   });
-  it('fails (ambiguous) when the token is missing', async () => {
-    nock(BASE).get('/merchants/pub_test_key').reply(200, { data: {} });
-    expect(
-      (await gateway.getAcceptanceToken())._unsafeUnwrapErr(),
-    ).toMatchObject({ type: 'GATEWAY_ERROR', ambiguous: true });
-  });
+  it.each([
+    ['both blocks missing', {}],
+    [
+      'personal data block missing',
+      { presigned_acceptance: { acceptance_token: 'a', permalink: 'p' } },
+    ],
+    [
+      'terms block incomplete',
+      {
+        presigned_acceptance: { acceptance_token: 'a' },
+        presigned_personal_data_auth: { acceptance_token: 'b', permalink: 'p' },
+      },
+    ],
+  ])(
+    'fails (ambiguous) when the acceptance data is incomplete: %s',
+    async (_name, data) => {
+      nock(BASE).get('/merchants/info').reply(200, { data });
+      expect((await gateway.getAcceptance())._unsafeUnwrapErr()).toMatchObject({
+        type: 'GATEWAY_ERROR',
+        ambiguous: true,
+      });
+    },
+  );
 });
 
 describe('createTransaction', () => {
@@ -91,6 +124,7 @@ describe('createTransaction', () => {
     });
     expect(body).toEqual({
       acceptance_token: 'acc_123',
+      accept_personal_auth: 'pda_123',
       amount_in_cents: 2_500_000,
       currency: 'COP',
       signature: createHash('sha256')
@@ -201,12 +235,23 @@ describe('hardening', () => {
         }),
     ).toThrow('https');
     nock(BASE)
-      .get('/merchants/pub_test_key')
+      .get('/merchants/info')
       .reply(200, {
-        data: { presigned_acceptance: { acceptance_token: 'acc' } },
+        data: {
+          presigned_acceptance: {
+            acceptance_token: 'acc',
+            permalink: 'https://t.test/a',
+          },
+          presigned_personal_data_auth: {
+            acceptance_token: 'pda',
+            permalink: 'https://t.test/b',
+          },
+        },
       });
     const slash = new HttpPaymentGateway({ ...config, baseUrl: `${BASE}/` });
-    expect((await slash.getAcceptanceToken())._unsafeUnwrap()).toBe('acc');
+    expect((await slash.getAcceptance())._unsafeUnwrap().terms.token).toBe(
+      'acc',
+    );
   });
   it.each([0, -5, 10.5, NaN])(
     'refuses to send amount %s',
@@ -292,15 +337,24 @@ describe('PaymentModule', () => {
       ],
     }).compile();
     nock(BASE)
-      .get('/merchants/pub_test_key')
+      .get('/merchants/info')
       .reply(200, {
-        data: { presigned_acceptance: { acceptance_token: 'acc' } },
+        data: {
+          presigned_acceptance: {
+            acceptance_token: 'acc',
+            permalink: 'https://t.test/a',
+          },
+          presigned_personal_data_auth: {
+            acceptance_token: 'pda',
+            permalink: 'https://t.test/b',
+          },
+        },
       });
     expect(
       (
-        await ref.get<PaymentGateway>(PAYMENT_GATEWAY).getAcceptanceToken()
-      )._unsafeUnwrap(),
-    ).toBe('acc');
+        await ref.get<PaymentGateway>(PAYMENT_GATEWAY).getAcceptance()
+      )._unsafeUnwrap().personalDataAuth.token,
+    ).toBe('pda');
   });
   it('fails fast when a variable is empty', async () => {
     Object.assign(process.env, ENV, { PAYMENT_PUBLIC_KEY: '' });

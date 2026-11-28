@@ -3,6 +3,7 @@ import type {
   GatewayTransaction,
   PaymentGateway,
 } from '../../application/ports';
+import type { Acceptance } from '../../domain/entities';
 import {
   TRANSACTION_STATUSES,
   type TransactionStatus,
@@ -25,6 +26,14 @@ const unknown = (message: string) => err(DomainError.gateway(message, true));
 
 const asRecord = (v: unknown): Record<string, unknown> =>
   typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+
+const toAcceptance = (raw: unknown): Acceptance | null => {
+  const a = asRecord(raw);
+  return typeof a.acceptance_token === 'string' &&
+    typeof a.permalink === 'string'
+    ? { token: a.acceptance_token, permalink: a.permalink }
+    : null;
+};
 
 const toTransaction = (
   raw: unknown,
@@ -62,15 +71,17 @@ export class HttpPaymentGateway implements PaymentGateway {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
   }
 
-  getAcceptanceToken() {
-    return this.call('GET', `/merchants/${this.config.publicKey}`).andThen(
+  getAcceptance() {
+    return this.call('GET', '/merchants/info', { auth: 'public' }).andThen(
       (body) => {
-        const token = asRecord(
-          asRecord(asRecord(body).data).presigned_acceptance,
-        ).acceptance_token;
-        return typeof token === 'string'
-          ? ok(token)
-          : unknown('payment gateway returned no acceptance token');
+        const data = asRecord(asRecord(body).data);
+        const terms = toAcceptance(data.presigned_acceptance);
+        const personalDataAuth = toAcceptance(
+          data.presigned_personal_data_auth,
+        );
+        return terms && personalDataAuth
+          ? ok({ terms, personalDataAuth })
+          : unknown('payment gateway returned no acceptance tokens');
       },
     );
   }
@@ -82,6 +93,7 @@ export class HttpPaymentGateway implements PaymentGateway {
     customerEmail: string;
     cardToken: string;
     acceptanceToken: string;
+    personalDataAuthToken: string;
   }): ResultAsync<GatewayTransaction, DomainError> {
     if (!Number.isInteger(input.amountInPesos) || input.amountInPesos <= 0) {
       return errAsync(
@@ -92,9 +104,10 @@ export class HttpPaymentGateway implements PaymentGateway {
     }
     const amountInCents = input.amountInPesos * CENTS;
     return this.call('POST', '/transactions', {
-      auth: true,
+      auth: 'private',
       body: {
         acceptance_token: input.acceptanceToken,
+        accept_personal_auth: input.personalDataAuthToken,
         amount_in_cents: amountInCents,
         currency: input.currency,
         signature: integritySignature(
@@ -118,7 +131,7 @@ export class HttpPaymentGateway implements PaymentGateway {
     return this.call(
       'GET',
       `/transactions/${encodeURIComponent(gatewayTransactionId)}`,
-      { auth: true },
+      { auth: 'private' },
     ).andThen((body) => toTransaction(asRecord(body).data));
   }
 
@@ -126,7 +139,7 @@ export class HttpPaymentGateway implements PaymentGateway {
     return this.call(
       'GET',
       `/transactions?reference=${encodeURIComponent(reference)}`,
-      { auth: true },
+      { auth: 'private' },
     ).andThen((body) => {
       const data = asRecord(body).data;
       if (!Array.isArray(data)) {
@@ -136,10 +149,17 @@ export class HttpPaymentGateway implements PaymentGateway {
     });
   }
 
+  /** Private key for transactions, public key for the merchant info. */
+  private authHeaders(auth: 'public' | 'private'): Record<string, string> {
+    return auth === 'private'
+      ? { authorization: `Bearer ${this.config.privateKey}` }
+      : { 'x-merchant-public-key': this.config.publicKey };
+  }
+
   private call(
     method: 'GET' | 'POST',
     path: string,
-    opts: { auth?: boolean; body?: unknown } = {},
+    opts: { auth: 'public' | 'private'; body?: unknown },
   ): ResultAsync<unknown, DomainError> {
     // Error messages are fixed strings: never echo keys, URLs or response bodies.
     return new ResultAsync(
@@ -150,9 +170,7 @@ export class HttpPaymentGateway implements PaymentGateway {
             method,
             headers: {
               'content-type': 'application/json',
-              ...(opts.auth
-                ? { authorization: `Bearer ${this.config.privateKey}` }
-                : {}),
+              ...this.authHeaders(opts.auth),
             },
             ...(opts.body === undefined
               ? {}

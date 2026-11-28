@@ -70,6 +70,18 @@ export interface Delivery {
 }
 export type DeliveryData = Omit<Delivery, 'id' | 'transactionId' | 'status'>;
 
+/** A contract the customer must explicitly accept before paying: token + the text to show. */
+export interface Acceptance {
+  token: string;
+  permalink: string;
+}
+
+/** The two acceptances the gateway requires: merchant terms and personal data authorization. */
+export interface AcceptanceTerms {
+  terms: Acceptance;
+  personalDataAuth: Acceptance;
+}
+
 /** What the payment gateway reports about a payment (amounts in whole pesos). */
 export interface GatewayTransaction {
   gatewayTransactionId: string;

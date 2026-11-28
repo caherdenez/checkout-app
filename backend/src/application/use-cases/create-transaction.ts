@@ -23,7 +23,7 @@ type Valid = CreateTransactionCommand;
  * skips the rest and travels as a typed DomainError. Nothing throws.
  *
  *   validate -> existing by reference? -> product -> stock -> customer -> amounts
- *            -> reserve + create PENDING -> acceptance token -> gateway -> store gateway id/status
+ *            -> reserve + create PENDING -> gateway (with the two accepted tokens) -> store gateway id/status
  *   a definitive gateway failure takes the compensation branch (ERROR + stock released).
  */
 export class CreateTransaction {
@@ -79,17 +79,15 @@ export class CreateTransaction {
   ): ResultAsync<Transaction, DomainError> {
     return (
       this.gateway
-        .getAcceptanceToken()
-        .andThen((acceptanceToken) =>
-          this.gateway.createTransaction({
-            reference: tx.reference,
-            amountInPesos: tx.totalInPesos,
-            currency: CURRENCY,
-            customerEmail: v.customer.email,
-            cardToken: v.cardToken,
-            acceptanceToken,
-          }),
-        )
+        .createTransaction({
+          reference: tx.reference,
+          amountInPesos: tx.totalInPesos,
+          currency: CURRENCY,
+          customerEmail: v.customer.email,
+          cardToken: v.cardToken,
+          acceptanceToken: v.acceptanceToken,
+          personalDataAuthToken: v.personalDataAuthToken,
+        })
         // Only SyncTransactionStatus approves: an immediate APPROVED is stored as PENDING + gateway id.
         .andThen((gw) =>
           this.transactions.updateStatus(

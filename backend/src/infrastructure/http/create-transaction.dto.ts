@@ -25,6 +25,9 @@ export class CreateTransactionDto {
   @IsInt() quantity!: number;
   /** Card token created client-side: the only card data the API accepts. */
   @IsString() cardToken!: string;
+  /** Tokens of the two contracts the customer accepted (GET /payment/terms). */
+  @IsString() acceptanceToken!: string;
+  @IsString() personalDataAuthToken!: string;
   @ValidateNested() @Type(() => CustomerDto) customer!: CustomerDto;
   @ValidateNested() @Type(() => DeliveryDto) delivery!: DeliveryDto;
 }
