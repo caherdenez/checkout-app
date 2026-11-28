@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+test
+.env
+.env.*
+!.env.example
+.claude
+.agents
+AGENTS.md
+CLAUDE.md
+*.md
+Dockerfile
+.dockerignore

@@ -31,7 +31,7 @@ const config: Config = {
     '!src/main.ts',
     '!src/**/*.module.ts',
     '!src/application/ports/**',
-    '!src/infrastructure/persistence/{schema,seed,persistence.module}.ts',
+    '!src/infrastructure/persistence/{schema,seed,migrate,persistence.module}.ts',
   ],
   coverageThreshold: {
     global: { branches: 80, functions: 80, lines: 80, statements: 80 },
