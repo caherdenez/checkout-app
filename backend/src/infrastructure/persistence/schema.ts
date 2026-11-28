@@ -63,18 +63,31 @@ export const transactions = pgTable(
   (t) => [
     index('transactions_status_idx').on(t.status),
     check('transactions_quantity_positive', sql`${t.quantity} > 0`),
+    check(
+      'transactions_status_valid',
+      sql`${t.status} IN ('PENDING', 'APPROVED', 'DECLINED', 'VOIDED', 'ERROR')`,
+    ),
   ],
 );
 
-export const deliveries = pgTable('deliveries', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  transactionId: uuid('transaction_id')
-    .notNull()
-    .unique()
-    .references(() => transactions.id),
-  address: text('address').notNull(),
-  city: text('city').notNull(),
-  region: text('region').notNull(),
-  postalCode: text('postal_code').notNull(),
-  status: text('status').notNull().default('PENDING'),
-});
+export const deliveries = pgTable(
+  'deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .unique()
+      .references(() => transactions.id),
+    address: text('address').notNull(),
+    city: text('city').notNull(),
+    region: text('region').notNull(),
+    postalCode: text('postal_code').notNull(),
+    status: text('status').notNull().default('PENDING'),
+  },
+  (t) => [
+    check(
+      'deliveries_status_valid',
+      sql`${t.status} IN ('PENDING', 'CONFIRMED')`,
+    ),
+  ],
+);

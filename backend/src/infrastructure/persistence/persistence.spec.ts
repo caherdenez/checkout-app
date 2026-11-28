@@ -362,6 +362,21 @@ describe('TransactionRepository', () => {
         .where(eq(products.id, seedProducts[1].id)),
     ).rejects.toBeDefined();
   });
+  it('the database refuses states the domain does not know', async () => {
+    const tx = await newTx(seedProducts[1].id, 1, 'ref-bad-status');
+    await expect(
+      db
+        .update(transactions)
+        .set({ status: 'BOGUS' as never })
+        .where(eq(transactions.id, tx.id)),
+    ).rejects.toBeDefined();
+    await expect(
+      db
+        .update(deliveries)
+        .set({ status: 'SHIPPED' })
+        .where(eq(deliveries.transactionId, tx.id)),
+    ).rejects.toBeDefined();
+  });
   it('rejects duplicate references and does not keep the reservation', async () => {
     await newTx(seedProducts[1].id, 1, 'ref-dup');
     const before = await stockOf(seedProducts[1].id);
