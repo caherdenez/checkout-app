@@ -2,6 +2,7 @@ import type { ResultAsync } from 'neverthrow';
 import type { DomainError } from '../../domain/errors';
 import type {
   AcceptanceTerms,
+  GatewayTransaction,
   Customer,
   CustomerData,
   Delivery,
@@ -11,6 +12,8 @@ import type {
   Transaction,
   TransactionStatus,
 } from '../../domain/entities';
+
+export type { GatewayTransaction };
 
 export type Res<T> = ResultAsync<T, DomainError>;
 
@@ -46,16 +49,19 @@ export interface TransactionRepository {
     status: TransactionStatus,
     gatewayTransactionId?: string,
   ): Res<Transaction>;
+  /**
+   * Counts one sync attempt on a PENDING transaction, at most once per `minIntervalMs`
+   * (atomic). Final or too-recent rows are returned unchanged.
+   */
+  registerSyncAttempt(
+    id: string,
+    now: Date,
+    minIntervalMs: number,
+  ): Res<Transaction>;
+  /** PENDING transactions created before `olderThan` (their stock is still reserved). */
+  findStalePending(olderThan: Date, limit: number): Res<Transaction[]>;
   /** PENDING -> APPROVED and delivery CONFIRMED. Stock was reserved by create(). Idempotent. */
   approve(id: string): Res<Transaction>;
-}
-
-export interface GatewayTransaction {
-  gatewayTransactionId: string;
-  reference: string;
-  status: TransactionStatus;
-  amountInPesos: number;
-  currency: string;
 }
 
 export interface PaymentGateway {

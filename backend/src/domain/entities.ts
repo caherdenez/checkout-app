@@ -42,12 +42,21 @@ export interface Transaction extends Amounts {
   quantity: number;
   status: TransactionStatus;
   gatewayTransactionId: string | null;
+  /** Times the sync found it still PENDING at the gateway (see sync-rules). */
+  syncAttempts: number;
+  lastSyncAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
 export type NewTransaction = Omit<
   Transaction,
-  'id' | 'status' | 'gatewayTransactionId' | 'createdAt' | 'updatedAt'
+  | 'id'
+  | 'status'
+  | 'gatewayTransactionId'
+  | 'syncAttempts'
+  | 'lastSyncAt'
+  | 'createdAt'
+  | 'updatedAt'
 >;
 
 export interface Delivery {
@@ -71,4 +80,13 @@ export interface Acceptance {
 export interface AcceptanceTerms {
   terms: Acceptance;
   personalDataAuth: Acceptance;
+}
+
+/** What the payment gateway reports about a payment (amounts in whole pesos). */
+export interface GatewayTransaction {
+  gatewayTransactionId: string;
+  reference: string;
+  status: TransactionStatus;
+  amountInPesos: number;
+  currency: string;
 }

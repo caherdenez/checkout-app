@@ -1,4 +1,4 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, or, isNull, lte, sql } from 'drizzle-orm';
 import type { TransactionRepository } from '../../application/ports';
 import { DomainError } from '../../domain/errors';
 import type {
@@ -101,6 +101,48 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         }
         return updated;
       }),
+    );
+  }
+
+  registerSyncAttempt(id: string, now: Date, minIntervalMs: number) {
+    return run(async () => {
+      const [counted] = await this.db
+        .update(transactions)
+        .set({
+          syncAttempts: sql`${transactions.syncAttempts} + 1`,
+          lastSyncAt: now,
+        })
+        .where(
+          and(
+            eq(transactions.id, id),
+            eq(transactions.status, 'PENDING'),
+            or(
+              isNull(transactions.lastSyncAt),
+              lte(
+                transactions.lastSyncAt,
+                new Date(now.getTime() - minIntervalMs),
+              ),
+            ),
+          ),
+        )
+        .returning();
+      return counted ?? one('Transaction', id, await this.select(this.db, id));
+    });
+  }
+
+  findStalePending(olderThan: Date, limit: number) {
+    return run(() =>
+      this.db
+        .select()
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.status, 'PENDING'),
+            lt(transactions.createdAt, olderThan),
+          ),
+        )
+        .orderBy(asc(transactions.createdAt))
+        .limit(limit),
     );
   }
 
