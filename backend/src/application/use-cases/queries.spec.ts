@@ -1,10 +1,15 @@
+import { errAsync, okAsync } from 'neverthrow';
 import {
   FakeCustomers,
   FakeDeliveries,
   FakeGateway,
   FakeProducts,
+  FakeTransactions,
   World,
 } from '../../../test/fakes/in-memory';
+import { DomainError } from '../../domain/errors';
+import { ResolveStalePending } from './resolve-stale-pending';
+import { SyncTransactionStatus } from './sync-transaction-status';
 import {
   GetCustomer,
   GetDelivery,
@@ -38,23 +43,87 @@ world.deliveries.set('d1', {
   status: 'PENDING',
 });
 
+// Nothing is stale in these tests.
+const noStale = { execute: () => okAsync(0) } as unknown as ResolveStalePending;
+
 describe('query use cases', () => {
   it('GetProducts and GetProduct', async () => {
+    const products = new FakeProducts(world);
     expect(
-      (
-        await new GetProducts(new FakeProducts(world)).execute()
-      )._unsafeUnwrap(),
+      (await new GetProducts(products, noStale).execute())._unsafeUnwrap(),
     ).toHaveLength(1);
     expect(
-      (
-        await new GetProduct(new FakeProducts(world)).execute('p1')
-      )._unsafeUnwrap().id,
+      (await new GetProduct(products, noStale).execute('p1'))._unsafeUnwrap()
+        .id,
     ).toBe('p1');
     expect(
-      (
-        await new GetProduct(new FakeProducts(world)).execute('x')
-      )._unsafeUnwrapErr().type,
+      (await new GetProduct(products, noStale).execute('x'))._unsafeUnwrapErr()
+        .type,
     ).toBe('NOT_FOUND');
+  });
+  it('product reads resolve stale reservations first, so the stock they show is real', async () => {
+    const w = new World();
+    w.products.set('p1', {
+      id: 'p1',
+      name: 'n',
+      description: 'd',
+      priceInPesos: 100_000,
+      stock: 3,
+      imageUrl: 'u',
+    });
+    const transactions = new FakeTransactions(w);
+    const gateway = new FakeGateway();
+    const now = new Date('2026-11-29T12:00:00Z');
+    const stale = new ResolveStalePending(
+      transactions,
+      new SyncTransactionStatus(transactions, gateway, () => now),
+      () => now,
+    );
+    const tx = (
+      await transactions.create(
+        {
+          reference: 'r1',
+          productId: 'p1',
+          customerId: 'c1',
+          quantity: 2,
+          subtotalInPesos: 1,
+          baseFeeInPesos: 1,
+          deliveryFeeInPesos: 1,
+          totalInPesos: 3,
+        },
+        { address: 'a', city: 'c', region: 'r', postalCode: '1' },
+      )
+    )._unsafeUnwrap();
+    w.transactions.get(tx.id)!.createdAt = new Date('2020-01-01');
+    w.transactions.get(tx.id)!.gatewayTransactionId = 'gw-1';
+    gateway.get = () =>
+      okAsync({
+        gatewayTransactionId: 'gw-1',
+        reference: 'r1',
+        status: 'DECLINED',
+        amountInPesos: 3,
+        currency: 'COP',
+      });
+
+    expect(w.products.get('p1')!.stock).toBe(1); // 2 of 3 reserved by the abandoned payment
+    expect(
+      (
+        await new GetProducts(new FakeProducts(w), stale).execute()
+      )._unsafeUnwrap()[0].stock,
+    ).toBe(3);
+  });
+  it('product reads still answer when resolving stale reservations fails', async () => {
+    const failing = {
+      execute: () => errAsync(DomainError.persistence()),
+    } as unknown as ResolveStalePending;
+    const products = new FakeProducts(world);
+    expect(
+      (await new GetProducts(products, failing).execute())._unsafeUnwrap(),
+    ).toHaveLength(1);
+    expect(
+      (await new GetProduct(products, failing).execute('p1'))._unsafeUnwrap()
+        .id,
+    ).toBe('p1');
   });
   it('GetCustomer', async () => {
     expect(

@@ -147,7 +147,7 @@ export class DrizzleTransactionRepository implements TransactionRepository {
   }
 
   /** PENDING -> APPROVED and delivery CONFIRMED; stock was already reserved by create(). */
-  approve(id: string) {
+  approve(id: string, gatewayTransactionId?: string) {
     return run(() =>
       this.db.transaction(async (tx) => {
         const current = one(
@@ -168,7 +168,11 @@ export class DrizzleTransactionRepository implements TransactionRepository {
           .where(eq(deliveries.transactionId, id));
         const [approved] = await tx
           .update(transactions)
-          .set({ status: 'APPROVED', updatedAt: new Date() })
+          .set({
+            status: 'APPROVED',
+            updatedAt: new Date(),
+            ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
+          })
           .where(eq(transactions.id, id))
           .returning();
         return approved;

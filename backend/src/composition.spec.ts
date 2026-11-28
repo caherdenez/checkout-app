@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { openTestDb } from '../test/test-db';
 import { CreateTransaction } from './application/use-cases/create-transaction';
 import { GetProducts } from './application/use-cases/queries';
+import { SyncTransactionStatus } from './application/use-cases/sync-transaction-status';
 import { CompositionModule } from './composition.module';
 
 const saved = { ...process.env };
@@ -36,6 +37,10 @@ describe('composition root', () => {
     expect((await ref.get(GetProducts).execute()).isOk()).toBe(true);
     const invalid = await ref.get(CreateTransaction).execute({} as never);
     expect(invalid._unsafeUnwrapErr().type).toBe('VALIDATION');
+    const missing = await ref
+      .get(SyncTransactionStatus)
+      .execute('99999999-9999-4999-8999-999999999999');
+    expect(missing._unsafeUnwrapErr().type).toBe('NOT_FOUND');
     await ref.close();
   });
 

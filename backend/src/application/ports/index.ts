@@ -60,8 +60,8 @@ export interface TransactionRepository {
   ): Res<Transaction>;
   /** PENDING transactions created before `olderThan` (their stock is still reserved). */
   findStalePending(olderThan: Date, limit: number): Res<Transaction[]>;
-  /** PENDING -> APPROVED and delivery CONFIRMED. Stock was reserved by create(). Idempotent. */
-  approve(id: string): Res<Transaction>;
+  /** PENDING -> APPROVED and delivery CONFIRMED (stores the gateway id when given). Stock was reserved by create(). Idempotent. */
+  approve(id: string, gatewayTransactionId?: string): Res<Transaction>;
 }
 
 export interface PaymentGateway {
