@@ -48,6 +48,7 @@ validate command
 | `VALIDATION` | 400 |
 | `NOT_FOUND` | 404 |
 | `OUT_OF_STOCK` | 409 |
+| `CONFLICT` (idempotency key reused for a different purchase) | 409 |
 | `GATEWAY_ERROR` | 502 |
 | `PERSISTENCE_ERROR` | 500 (no details) |
 

@@ -127,6 +127,13 @@ describe('POST /transactions', () => {
     expect(stock()).toBe(3);
   });
 
+  it('reusing an idempotency key for a different purchase answers 409', async () => {
+    await http.post('/transactions').send(body());
+    const res = await http.post('/transactions').send(body({ quantity: 3 }));
+    expect(res.status).toBe(409);
+    expect(stock()).toBe(3);
+  });
+
   it('a declined payment is a normal response, not an HTTP error', async () => {
     gateway.create = (i) =>
       okAsync({

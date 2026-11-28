@@ -3,7 +3,7 @@ import type { Fees } from '../../domain/pricing';
 import { calculateAmounts, ensureStock } from '../../domain/pricing';
 import { verifyGatewayTransaction } from '../../domain/sync-rules';
 import type { Transaction } from '../../domain/entities';
-import type { DomainError } from '../../domain/errors';
+import { DomainError } from '../../domain/errors';
 import type {
   CustomerRepository,
   PaymentGateway,
@@ -45,9 +45,9 @@ export class CreateTransaction {
         .findByReference(valid.idempotencyKey)
         .andThen((existing) =>
           existing
-            ? okAsync(existing)
+            ? this.replay(existing, valid)
             : this.place(valid).orElse((error) =>
-                this.existingOnConflict(valid.idempotencyKey, error),
+                this.existingOnConflict(valid, error),
               ),
         ),
     );
@@ -59,14 +59,38 @@ export class CreateTransaction {
    * failed attempt reserved was rolled back with its database transaction.
    */
   private existingOnConflict(
-    reference: string,
+    v: Valid,
     error: DomainError,
   ): ResultAsync<Transaction, DomainError> {
     return error.type === 'PERSISTENCE_ERROR'
       ? this.transactions
-          .findByReference(reference)
-          .andThen((found) => (found ? okAsync(found) : errAsync(error)))
+          .findByReference(v.idempotencyKey)
+          .andThen((found) => (found ? this.replay(found, v) : errAsync(error)))
       : errAsync(error);
+  }
+
+  /**
+   * An idempotency key identifies ONE purchase. Reusing it for another product, quantity or
+   * customer is a client bug; returning the old purchase would make the user believe the new one
+   * was processed, so it is refused instead.
+   */
+  private replay(
+    existing: Transaction,
+    v: Valid,
+  ): ResultAsync<Transaction, DomainError> {
+    return this.customers
+      .findById(existing.customerId)
+      .andThen((customer) =>
+        existing.productId === v.productId &&
+        existing.quantity === v.quantity &&
+        customer.email === v.customer.email
+          ? okAsync(existing)
+          : errAsync(
+              DomainError.conflict(
+                'idempotencyKey was already used for a different purchase',
+              ),
+            ),
+      );
   }
 
   private place(v: Valid): ResultAsync<Transaction, DomainError> {

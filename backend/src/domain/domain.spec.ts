@@ -22,6 +22,10 @@ describe('DomainError', () => {
       entity: 'Product',
       id: '1',
     });
+    expect(DomainError.conflict('c')).toEqual({
+      type: 'CONFLICT',
+      message: 'c',
+    });
     expect(DomainError.outOfStock('p')).toEqual({
       type: 'OUT_OF_STOCK',
       productId: 'p',

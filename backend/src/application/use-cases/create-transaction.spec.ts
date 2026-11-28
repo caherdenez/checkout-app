@@ -153,6 +153,51 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(3);
   });
 
+  it.each([
+    ['another quantity', { quantity: 3 }],
+    ['another product', { productId: '33333333-3333-4333-8333-333333333333' }],
+    [
+      'another customer',
+      {
+        customer: {
+          email: 'other@mail.co',
+          fullName: 'Otro',
+          phone: '3009998888',
+        },
+      },
+    ],
+  ])(
+    'reusing an idempotency key with %s is a conflict, never the old purchase',
+    async (_name, over) => {
+      const { useCase, gateway, world, stock } = setup();
+      await useCase.execute(command());
+      const second = (
+        await useCase.execute(
+          command(over as Partial<CreateTransactionCommand>),
+        )
+      )._unsafeUnwrapErr();
+      expect(second).toEqual({
+        type: 'CONFLICT',
+        message: 'idempotencyKey was already used for a different purchase',
+      });
+      expect(world.transactions.size).toBe(1);
+      expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
+      expect(stock()).toBe(3);
+    },
+  );
+
+  it('a concurrent request with the same key but different data is also a conflict', async () => {
+    const { useCase } = setup();
+    const [a, b] = await Promise.all([
+      useCase.execute(command()),
+      useCase.execute(command({ quantity: 3 })),
+    ]);
+    expect([a.isOk(), b.isOk()].filter(Boolean)).toHaveLength(1);
+    expect([a, b].find((r) => r.isErr())?._unsafeUnwrapErr().type).toBe(
+      'CONFLICT',
+    );
+  });
+
   it('two simultaneous requests with the same key: one purchase, both get it, no error', async () => {
     const { useCase, gateway, world, stock } = setup();
     const [a, b] = await Promise.all([

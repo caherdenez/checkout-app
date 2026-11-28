@@ -19,6 +19,8 @@ export const toHttpException = (error: DomainError): HttpException => {
       return new BadRequestException(error.message);
     case 'NOT_FOUND':
       return new NotFoundException(`${error.entity} not found`);
+    case 'CONFLICT':
+      return new ConflictException(error.message);
     case 'OUT_OF_STOCK':
       return new ConflictException('Product is out of stock');
     case 'GATEWAY_ERROR':
