@@ -19,6 +19,9 @@ export const CURRENCY = 'COP';
 
 type Valid = CreateTransactionCommand;
 
+/** The purchase, plus whether this call only returned one that already existed (an idempotent retry). */
+export type CreatedTransaction = Transaction & { replayed: boolean };
+
 /**
  * Command use case, written as one railway: every step is an `andThen`, so the first failure
  * skips the rest and travels as a typed DomainError. Nothing throws.
@@ -38,7 +41,7 @@ export class CreateTransaction {
 
   execute(
     command: CreateTransactionCommand,
-  ): ResultAsync<Transaction, DomainError> {
+  ): ResultAsync<CreatedTransaction, DomainError> {
     return validateCreateTransaction(command).asyncAndThen((valid) =>
       // A retry (double click, refresh, network) returns the transaction already created.
       this.transactions
@@ -46,9 +49,9 @@ export class CreateTransaction {
         .andThen((existing) =>
           existing
             ? this.replay(existing, valid)
-            : this.place(valid).orElse((error) =>
-                this.existingOnConflict(valid, error),
-              ),
+            : this.place(valid)
+                .map((tx) => ({ ...tx, replayed: false }))
+                .orElse((error) => this.existingOnConflict(valid, error)),
         ),
     );
   }
@@ -61,7 +64,7 @@ export class CreateTransaction {
   private existingOnConflict(
     v: Valid,
     error: DomainError,
-  ): ResultAsync<Transaction, DomainError> {
+  ): ResultAsync<CreatedTransaction, DomainError> {
     return error.type === 'PERSISTENCE_ERROR'
       ? this.transactions
           .findByReference(v.idempotencyKey)
@@ -77,14 +80,14 @@ export class CreateTransaction {
   private replay(
     existing: Transaction,
     v: Valid,
-  ): ResultAsync<Transaction, DomainError> {
+  ): ResultAsync<CreatedTransaction, DomainError> {
     return this.customers
       .findById(existing.customerId)
       .andThen((customer) =>
         existing.productId === v.productId &&
         existing.quantity === v.quantity &&
         customer.email === v.customer.email
-          ? okAsync(existing)
+          ? okAsync({ ...existing, replayed: true })
           : errAsync(
               DomainError.conflict(
                 'idempotencyKey was already used for a different purchase',

@@ -198,6 +198,16 @@ describe('CreateTransaction railway', () => {
     );
   });
 
+  it('tells a new purchase from an idempotent retry', async () => {
+    const { useCase } = setup();
+    expect((await useCase.execute(command()))._unsafeUnwrap().replayed).toBe(
+      false,
+    );
+    expect((await useCase.execute(command()))._unsafeUnwrap().replayed).toBe(
+      true,
+    );
+  });
+
   it('two simultaneous requests with the same key: one purchase, both get it, no error', async () => {
     const { useCase, gateway, world, stock } = setup();
     const [a, b] = await Promise.all([

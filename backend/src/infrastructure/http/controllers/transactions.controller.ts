@@ -2,12 +2,15 @@ import {
   Body,
   Controller,
   Get,
+  HttpStatus,
   Inject,
   NotFoundException,
   Param,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
@@ -56,8 +59,17 @@ export class TransactionsController {
   @ApiBadGatewayResponse({
     description: 'The gateway rejected the payment request',
   })
-  async createTransaction(@Body() body: CreateTransactionDto) {
+  @ApiOkResponse({
+    type: CreatedTransactionResponse,
+    description:
+      'Idempotent retry: the purchase already existed, so nothing was created and the same transaction is returned',
+  })
+  async createTransaction(
+    @Body() body: CreateTransactionDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const tx = await respond(this.create.execute(body));
+    res.status(tx.replayed ? HttpStatus.OK : HttpStatus.CREATED);
     return toCreatedTransactionResponse(tx, this.accessKeys.issue(tx.id));
   }
 

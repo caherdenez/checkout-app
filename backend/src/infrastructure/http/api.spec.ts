@@ -144,6 +144,9 @@ describe('POST /transactions', () => {
     const first = await http.post('/transactions').send(body());
     const again = await http.post('/transactions').send(body());
     expect(again.body.id).toBe(first.body.id);
+    expect(first.status).toBe(201); // created
+    expect(again.status).toBe(200); // nothing was created: same purchase, same access key
+    expect(again.body).toEqual(first.body);
     expect(gateway.calls.filter((c) => c === 'create')).toHaveLength(1);
     expect(stock()).toBe(3);
   });
