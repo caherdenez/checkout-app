@@ -16,6 +16,7 @@ import { CreateTransaction } from './application/use-cases/create-transaction';
 import {
   GetCustomer,
   GetDelivery,
+  GetPaymentTerms,
   GetProduct,
   GetProducts,
 } from './application/use-cases/queries';
@@ -72,6 +73,11 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
       useFactory: (r: CustomerRepository) => new GetCustomer(r),
     },
     {
+      provide: GetPaymentTerms,
+      inject: [PAYMENT_GATEWAY],
+      useFactory: (g: PaymentGateway) => new GetPaymentTerms(g),
+    },
+    {
       provide: GetDelivery,
       inject: [DELIVERY_REPOSITORY],
       useFactory: (r: DeliveryRepository) => new GetDelivery(r),
@@ -79,6 +85,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
   ],
   exports: [
     CreateTransaction,
+    GetPaymentTerms,
     GetProducts,
     GetProduct,
     GetCustomer,

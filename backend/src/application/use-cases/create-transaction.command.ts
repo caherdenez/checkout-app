@@ -9,11 +9,15 @@ export interface CreateTransactionCommand {
   quantity: number;
   /** Card token created client-side. The card number and CVC never reach the backend. */
   cardToken: string;
+  /** Tokens of the two contracts the customer accepted (from GetPaymentTerms). */
+  acceptanceToken: string;
+  personalDataAuthToken: string;
   customer: CustomerData;
   delivery: DeliveryData;
 }
 
 export const MAX_QUANTITY = 10;
+const TOKEN_MAX = 2000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?\d{7,15}$/;
@@ -96,14 +100,27 @@ export const validateCreateTransaction = (
     matching(cmd.productId, 'productId', UUID, 'productId must be a UUID'),
     quantity(cmd.quantity),
     cardToken(cmd.cardToken),
+    text(cmd.acceptanceToken, 'acceptanceToken', TOKEN_MAX),
+    text(cmd.personalDataAuthToken, 'personalDataAuthToken', TOKEN_MAX),
     customer(cmd.customer),
     delivery(cmd.delivery),
   ]).map(
-    ([idempotencyKey, productId, quantity, cardToken, customer, delivery]) => ({
+    ([
       idempotencyKey,
       productId,
       quantity,
       cardToken,
+      acceptanceToken,
+      personalDataAuthToken,
+      customer,
+      delivery,
+    ]) => ({
+      idempotencyKey,
+      productId,
+      quantity,
+      cardToken,
+      acceptanceToken,
+      personalDataAuthToken,
       customer,
       delivery,
     }),

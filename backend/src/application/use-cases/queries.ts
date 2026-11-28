@@ -1,10 +1,16 @@
 import type {
   CustomerRepository,
   DeliveryRepository,
+  PaymentGateway,
   ProductRepository,
   Res,
 } from '../ports';
-import type { Customer, Delivery, Product } from '../../domain/entities';
+import type {
+  AcceptanceTerms,
+  Customer,
+  Delivery,
+  Product,
+} from '../../domain/entities';
 
 /** Query use cases: thin on purpose, they only depend on a port. */
 export class GetProducts {
@@ -32,5 +38,13 @@ export class GetDelivery {
   constructor(private readonly deliveries: DeliveryRepository) {}
   execute(id: string): Res<Delivery> {
     return this.deliveries.findById(id);
+  }
+}
+
+/** The two contracts (tokens + texts) the customer must accept before paying. */
+export class GetPaymentTerms {
+  constructor(private readonly gateway: PaymentGateway) {}
+  execute(): Res<AcceptanceTerms> {
+    return this.gateway.getAcceptance();
   }
 }

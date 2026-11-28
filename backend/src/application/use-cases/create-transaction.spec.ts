@@ -25,6 +25,8 @@ const command = (
   productId: PRODUCT,
   quantity: 2,
   cardToken: 'tok_test_abc',
+  acceptanceToken: 'acc_token',
+  personalDataAuthToken: 'pda_token',
   customer: {
     email: 'Ana@Mail.co',
     fullName: 'Ana Perez',
@@ -79,7 +81,7 @@ describe('CreateTransaction railway', () => {
       totalInPesos: 211_000, // + base fee 3.000 + delivery fee 8.000
     });
     expect(stock()).toBe(3);
-    expect(gateway.calls).toEqual(['acceptance', 'create']);
+    expect(gateway.calls).toEqual(['create']);
     expect([...world.customers.values()][0].email).toBe('ana@mail.co');
   });
 
@@ -120,7 +122,7 @@ describe('CreateTransaction railway', () => {
     const first = (await useCase.execute(command()))._unsafeUnwrap();
     const again = (await useCase.execute(command()))._unsafeUnwrap();
     expect(again.id).toBe(first.id);
-    expect(gateway.calls).toEqual(['acceptance', 'create']);
+    expect(gateway.calls).toEqual(['create']);
     expect(stock()).toBe(3);
   });
 
@@ -155,9 +157,30 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(5);
   });
 
-  it('definitive failure getting the acceptance token: ERROR, stock released, error propagates', async () => {
+  it('forwards both accepted tokens to the gateway', async () => {
+    const { useCase, gateway } = setup();
+    let sent: Record<string, unknown> = {};
+    gateway.create = (i) => {
+      sent = i as unknown as Record<string, unknown>;
+      return okAsync({
+        gatewayTransactionId: 'gw-1',
+        reference: i.reference,
+        status: 'PENDING',
+        amountInPesos: i.amountInPesos,
+        currency: 'COP',
+      });
+    };
+    await useCase.execute(command());
+    expect(sent).toMatchObject({
+      acceptanceToken: 'acc_token',
+      personalDataAuthToken: 'pda_token',
+      cardToken: 'tok_test_abc',
+    });
+  });
+
+  it('an expired acceptance token (gateway 4xx): ERROR, stock released, the client must start a new attempt', async () => {
     const { useCase, gateway, world, stock } = setup();
-    gateway.acceptance = errAsync(DomainError.gateway('rejected (401)'));
+    gateway.create = () => errAsync(DomainError.gateway('rejected (422)'));
     expect((await useCase.execute(command()))._unsafeUnwrapErr()).toMatchObject(
       { type: 'GATEWAY_ERROR', ambiguous: false },
     );
@@ -225,6 +248,9 @@ describe('validateCreateTransaction', () => {
     ['fractional quantity', { quantity: 1.5 }],
     ['quantity above the limit', { quantity: MAX_QUANTITY + 1 }],
     ['missing card token', { cardToken: '' }],
+    ['missing acceptance token', { acceptanceToken: '' }],
+    ['missing personal data token', { personalDataAuthToken: ' ' }],
+    ['oversized acceptance token', { acceptanceToken: 'x'.repeat(2001) }],
     ['a card number instead of a token', { cardToken: '4242 4242 4242 4242' }],
     ['a bare card number', { cardToken: '4242424242424242' }],
     [
