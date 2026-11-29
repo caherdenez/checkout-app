@@ -146,6 +146,15 @@ describe('createTransaction', () => {
       ambiguous: false,
     });
   });
+  it.each([408, 409, 425, 429])(
+    'treats a %i as ambiguous: the payment may already exist',
+    async (status) => {
+      nock(BASE).post('/transactions').reply(status, {});
+      expect(
+        (await gateway.createTransaction(input))._unsafeUnwrapErr(),
+      ).toMatchObject({ ambiguous: true });
+    },
+  );
   it('treats a 5xx as ambiguous', async () => {
     nock(BASE).post('/transactions').reply(503, {});
     expect(

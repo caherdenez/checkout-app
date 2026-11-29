@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpStatus,
   Inject,
   NotFoundException,
@@ -15,6 +16,7 @@ import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiHeader,
   ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -23,6 +25,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { CreateTransaction } from '../../../application/use-cases/create-transaction';
+import { RecoverTransaction } from '../../../application/use-cases/queries';
 import { SyncTransactionStatus } from '../../../application/use-cases/sync-transaction-status';
 import { AccessKeyGuard, GrantedTransactionId } from '../access-key.guard';
 import { AccessKeys } from '../access-keys';
@@ -42,6 +45,7 @@ export class TransactionsController {
   constructor(
     @Inject(CreateTransaction) private readonly create: CreateTransaction,
     @Inject(SyncTransactionStatus) private readonly sync: SyncTransactionStatus,
+    @Inject(RecoverTransaction) private readonly recoverTx: RecoverTransaction,
     @Inject(AccessKeys) private readonly accessKeys: AccessKeys,
   ) {}
 
@@ -70,6 +74,23 @@ export class TransactionsController {
   ) {
     const tx = await respond(this.create.execute(body));
     res.status(tx.replayed ? HttpStatus.OK : HttpStatus.CREATED);
+    return toCreatedTransactionResponse(tx, this.accessKeys.issue(tx.id));
+  }
+
+  @Get('recover')
+  @ApiHeader({
+    name: 'x-idempotency-key',
+    description: 'The idempotencyKey the checkout used in POST /transactions',
+  })
+  @ApiOkResponse({
+    type: CreatedTransactionResponse,
+    description:
+      'The purchase started with that key, with its access key: lets a client that lost the POST response (refresh, network) resume without paying again',
+  })
+  @ApiNotFoundResponse({ description: 'No purchase was created with that key' })
+  async recover(@Headers('x-idempotency-key') key: string | undefined) {
+    // Header, not query: URLs end up in logs, and this key is the proof of ownership.
+    const tx = await respond(this.recoverTx.execute(key ?? ''));
     return toCreatedTransactionResponse(tx, this.accessKeys.issue(tx.id));
   }
 

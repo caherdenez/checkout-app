@@ -1,5 +1,6 @@
 import { errAsync, okAsync } from 'neverthrow';
 import { DomainError } from '../../domain/errors';
+import { UUID } from './create-transaction.command';
 import type {
   CustomerRepository,
   DeliveryRepository,
@@ -13,6 +14,7 @@ import type {
   Customer,
   Delivery,
   Product,
+  Transaction,
 } from '../../domain/entities';
 import type { ResolveStalePending } from './resolve-stale-pending';
 
@@ -63,6 +65,25 @@ export class GetCustomer {
           ? this.customers.findById(customerId)
           : errAsync(DomainError.notFound('Customer', customerId)),
       );
+  }
+}
+
+/**
+ * Finds the purchase a client started but never saw the answer of (lost response, refresh). The
+ * idempotency key is a random UUID only that client knows, so it works as proof of ownership.
+ */
+export class RecoverTransaction {
+  constructor(private readonly transactions: TransactionRepository) {}
+  execute(idempotencyKey: string): Res<Transaction> {
+    return UUID.test(idempotencyKey)
+      ? this.transactions
+          .findByReference(idempotencyKey)
+          .andThen((tx) =>
+            tx
+              ? okAsync(tx)
+              : errAsync(DomainError.notFound('Transaction', '')),
+          )
+      : errAsync(DomainError.notFound('Transaction', ''));
   }
 }
 

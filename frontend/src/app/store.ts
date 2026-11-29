@@ -14,18 +14,19 @@ import { api } from '../api/api'
 import checkoutReducer from '../features/checkout/checkoutSlice'
 
 /**
- * localStorage as a redux-persist storage. Written by hand because the packaged
+ * sessionStorage as a redux-persist storage: it survives a refresh but not closing the tab, so the
+ * personal data and the access key never stay on a shared computer. Written by hand because the packaged
  * `redux-persist/lib/storage` arrives wrapped in `{ default }` under Vite's ES modules and then has
  * no getItem (the page stayed blank in a real browser while Jest, which is CommonJS, passed).
  */
 const storage: WebStorage = {
-  getItem: (key) => Promise.resolve(localStorage.getItem(key)),
+  getItem: (key) => Promise.resolve(sessionStorage.getItem(key)),
   setItem: (key, value) => {
-    localStorage.setItem(key, value)
+    sessionStorage.setItem(key, value)
     return Promise.resolve()
   },
   removeItem: (key) => {
-    localStorage.removeItem(key)
+    sessionStorage.removeItem(key)
     return Promise.resolve()
   },
 }

@@ -4,5 +4,9 @@ export function describePaymentError(error: unknown): { message: string; canRetr
   if (status === 409) return { message: 'There are not enough units available anymore. Go back and choose a smaller quantity.', canRetry: false }
   if (status === 400) return { message: 'Some of the data was not accepted. Go back and check it.', canRetry: false }
   if (status === 502) return { message: 'The payment could not be started and your card was not charged. Go back and try again.', canRetry: false }
-  return { message: 'We could not reach the store. Your card was not charged. Please try again.', canRetry: true }
+  // The answer may have been lost after the payment was made: never claim that nothing was charged.
+  return {
+    message: 'We could not confirm the result of your payment. It may have gone through. Press Pay to check: you will not be charged twice.',
+    canRetry: true,
+  }
 }

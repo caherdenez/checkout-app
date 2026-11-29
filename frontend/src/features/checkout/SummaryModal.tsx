@@ -100,7 +100,7 @@ export default function SummaryModal({ secured }: Props) {
           <button type="button" className={styles.secondary} onClick={() => dispatch(backToForm())} disabled={isLoading}>
             Back
           </button>
-          <button type="button" className={styles.primary} onClick={pay} disabled={isLoading || !amounts}>
+          <button type="button" className={styles.primary} onClick={pay} disabled={isLoading || !amounts || problem?.canRetry === false}>
             {isLoading ? 'Processing…' : amounts ? `Pay ${formatPesos(amounts.totalInPesos)}` : 'Pay'}
           </button>
         </div>

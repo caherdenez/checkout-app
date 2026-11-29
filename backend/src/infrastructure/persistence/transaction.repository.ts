@@ -41,14 +41,10 @@ export class DrizzleTransactionRepository implements TransactionRepository {
               : DomainError.outOfStock(data.productId),
           );
         }
-        // Same DB transaction as the reservation: a purchase that fails leaves the customer untouched.
+        // Same DB transaction as the reservation: a purchase that fails leaves no customer behind.
         const [stored] = await tx
           .insert(customers)
           .values(customer)
-          .onConflictDoUpdate({
-            target: customers.email,
-            set: { fullName: customer.fullName, phone: customer.phone },
-          })
           .returning();
         const [created] = await tx
           .insert(transactions)

@@ -4,7 +4,7 @@ import type { TransactionStatus } from '../../api/types'
 import { useAppDispatch, useAppSelector } from '../../app/hooks'
 import { formatPesos } from '../../lib/format'
 import { resetCheckout } from './checkoutSlice'
-import { GIVE_UP_AFTER_MS, POLL_INTERVAL_MS, RETURN_AFTER_SECONDS } from './statusConfig'
+import { GIVE_UP_AFTER_MS, POLL_INTERVAL_MS, RETURN_AFTER_SECONDS, SLOW_POLL_INTERVAL_MS } from './statusConfig'
 import styles from './StatusPage.module.css'
 
 const FINAL: TransactionStatus[] = ['APPROVED', 'DECLINED', 'VOIDED', 'ERROR']
@@ -30,12 +30,12 @@ export default function StatusPage() {
   const alreadyResolved = known !== undefined && FINAL.includes(known.status)
 
   const { data: transaction, error, refetch } = useGetTransactionQuery(query, {
-    pollingInterval: gaveUp || alreadyResolved ? 0 : POLL_INTERVAL_MS,
+    pollingInterval: alreadyResolved ? 0 : gaveUp ? SLOW_POLL_INTERVAL_MS : POLL_INTERVAL_MS,
   })
   const status = transaction?.status
   const isFinal = status !== undefined && FINAL.includes(status)
 
-  // Stop asking after a while: a payment can stay pending for long, and it is kept either way.
+  // After a while the message changes and the polling slows down, but it never stops: a late result still shows up and closes the flow.
   useEffect(() => {
     if (isFinal) return
     const timer = setTimeout(() => setGaveUp(true), GIVE_UP_AFTER_MS)

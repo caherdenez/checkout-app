@@ -34,6 +34,11 @@ export const api = createApi({
     createTransaction: build.mutation<CreatedTransaction, CreateTransactionBody>({
       query: (body) => ({ url: '/transactions', method: 'POST', body }),
     }),
+    // Finds the purchase started with this idempotency key when the POST answer was lost (refresh, network).
+    recoverTransaction: build.query<CreatedTransaction, string>({
+      query: (idempotencyKey) => ({ url: '/transactions/recover', headers: { 'x-idempotency-key': idempotencyKey } }),
+      keepUnusedDataFor: 0,
+    }),
     getTransaction: build.query<Transaction, { id: string; accessKey: string }>({
       query: ({ id, accessKey }) => ({
         url: `/transactions/${id}`,
@@ -49,5 +54,6 @@ export const {
   useGetQuoteQuery,
   useGetPaymentTermsQuery,
   useCreateTransactionMutation,
+  useRecoverTransactionQuery,
   useGetTransactionQuery,
 } = api

@@ -1,6 +1,7 @@
 import { errAsync, okAsync } from 'neverthrow';
 import {
   FakeCustomers,
+  FakeDeliveries,
   FakeGateway,
   FakeProducts,
   FakeTransactions,
@@ -56,6 +57,7 @@ const setup = () => {
   const useCase = new CreateTransaction(
     new FakeProducts(world),
     new FakeCustomers(world),
+    new FakeDeliveries(world),
     transactions,
     gateway,
     FEES,
@@ -155,6 +157,27 @@ describe('CreateTransaction railway', () => {
 
   it.each([
     ['another quantity', { quantity: 3 }],
+    [
+      'another delivery address',
+      {
+        delivery: {
+          address: 'Calle 99 # 9-9',
+          city: 'Bogota',
+          region: 'Cundinamarca',
+          postalCode: '110111',
+        },
+      },
+    ],
+    [
+      'another phone',
+      {
+        customer: {
+          email: 'ana@mail.co',
+          fullName: 'Ana',
+          phone: '3001112233',
+        },
+      },
+    ],
     ['another product', { productId: '33333333-3333-4333-8333-333333333333' }],
     [
       'another customer',
@@ -330,7 +353,7 @@ describe('CreateTransaction railway', () => {
   it('database fully down after the charge: the error surfaces', async () => {
     const { useCase, transactions } = setup();
     transactions.failUpdateStatus = true;
-    transactions.findByReference = ((ref: string) => {
+    transactions.findByReference = ((_ref: string) => {
       // first lookup (idempotency) works; the one after the failure does not
       transactions.findByReference = (() =>
         errAsync(

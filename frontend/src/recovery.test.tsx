@@ -12,8 +12,9 @@ const delivery = { address: 'Calle 1 # 2-3', city: 'Bogota', region: 'Cundinamar
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-const routes = () =>
+const routes = (recover: () => Response = () => json({ message: 'none' }, 404)) =>
   mockApi({
+    'GET /transactions/recover': () => recover(),
     'GET /products': [product()],
     'GET /quote': { productId: product().id, quantity: 2, unitPriceInPesos: 329000, subtotalInPesos: 658000, baseFeeInPesos: 3000, deliveryFeeInPesos: 8000, totalInPesos: 669000 },
     'GET /payment/terms': { terms: { token: 'a', permalink: 'https://t.test/a' }, personalDataAuth: { token: 'b', permalink: 'https://t.test/b' } },
@@ -28,7 +29,7 @@ const boot = (store: ReturnType<typeof createAppStore>) =>
 
 /** The user does something, then the page is reloaded: a brand new store reads what was saved. */
 async function reload(act: (store: ReturnType<typeof createAppStore>) => void) {
-  localStorage.clear()
+  sessionStorage.clear()
   const before = createAppStore()
   const persistor = await boot(before)
   act(before)
@@ -81,6 +82,18 @@ describe('recovering the checkout after a reload', () => {
     expect(screen.getByLabelText('Card number')).toHaveValue('')
   })
 
+  it('from the summary, a payment already sent is found by its idempotency key and followed, not asked for again', async () => {
+    const api = routes(() => json({ id: 'tx-1', accessKey: 'tx-1.signature' }, 200))
+    const { store } = await reload((s) => {
+      s.dispatch(startCheckout(product().id, 2))
+      s.dispatch(saveForm({ customer, delivery }))
+    })
+    expect(await screen.findByRole('heading', { name: /Processing your payment/ })).toBeInTheDocument()
+    expect(store.getState().checkout).toMatchObject({ step: 'status', transactionId: 'tx-1', accessKey: 'tx-1.signature' })
+    const recover = api.calls.find((c) => c.url.includes('/transactions/recover'))!
+    expect(recover.headers.get('x-idempotency-key')).toBe(store.getState().checkout.idempotencyKey)
+  })
+
   it('keeps following the payment: it resumes with the same order after a reload', async () => {
     const api = routes()
     const { store } = await reload((s) => {
@@ -112,7 +125,7 @@ describe('recovering the checkout after a reload', () => {
     })
     await screen.findByRole('dialog')
     await persistor.flush()
-    const stored = JSON.stringify(localStorage)
+    const stored = JSON.stringify(sessionStorage)
     expect(stored).toContain('ana@example.com')
     expect(stored).toContain('Calle 1')
     expect(stored).not.toMatch(/4242|cvc|cardToken|"number"|acceptanceToken/i)

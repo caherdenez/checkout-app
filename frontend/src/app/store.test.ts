@@ -3,9 +3,9 @@ import { api } from '../api/api'
 import { paymentCreated, saveForm, startCheckout } from '../features/checkout/checkoutSlice'
 import { createAppStore, persistConfig } from './store'
 
-const saved = () => JSON.parse(localStorage.getItem('persist:root') ?? '{}')
+const saved = () => JSON.parse(sessionStorage.getItem('persist:root') ?? '{}')
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => sessionStorage.clear())
 
 /** Starts persistence and resolves once the saved state has been restored (as the PersistGate does). */
 const boot = (store: ReturnType<typeof createAppStore>) =>
@@ -25,7 +25,7 @@ describe('store persistence', () => {
     expect(typeof storage.removeItem).toBe('function')
     await storage.setItem('probe', 'value')
     expect(await storage.getItem('probe')).toBe('value')
-    expect(localStorage.getItem('probe')).toBe('value')
+    expect(sessionStorage.getItem('probe')).toBe('value')
     await storage.removeItem('probe')
     expect(await storage.getItem('probe')).toBeNull()
   })
@@ -53,7 +53,7 @@ describe('store persistence', () => {
     const persistor = await boot(store)
     store.dispatch(api.util.upsertQueryData('getProducts', undefined, []))
     await persistor.flush()
-    expect(localStorage.getItem('persist:root') ?? '').not.toContain('"api"')
+    expect(sessionStorage.getItem('persist:root') ?? '').not.toContain('"api"')
   })
 
   it('has no place for card data: the checkout state only has safe fields', () => {

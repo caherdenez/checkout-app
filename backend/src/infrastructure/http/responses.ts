@@ -121,7 +121,10 @@ export const toTransactionResponse = (t: Transaction): TransactionResponse => ({
 export const toCreatedTransactionResponse = (
   t: Transaction,
   accessKey: string,
-): CreatedTransactionResponse => ({ ...toTransactionResponse(t), accessKey });
+): CreatedTransactionResponse =>
+  Object.assign(new CreatedTransactionResponse(), toTransactionResponse(t), {
+    accessKey,
+  });
 
 export const toCustomerResponse = (c: Customer): CustomerResponse => ({
   id: c.id,

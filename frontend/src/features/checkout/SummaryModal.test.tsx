@@ -111,6 +111,13 @@ describe('SummaryModal', () => {
     expect(store.getState().checkout.idempotencyKey !== before).toBe(renewed) // a refusal is final for that key
   })
 
+  it('after a refusal the same card token cannot be paid again: Pay stays disabled until the user goes back', async () => {
+    const { user } = setup({ 'POST /transactions': () => json({ message: 'x' }, 502) })
+    await user.click(await payButton())
+    await screen.findByRole('alert')
+    expect(await payButton()).toBeDisabled()
+  })
+
   it('keeps the same key when the server cannot be reached, so retrying cannot charge twice', async () => {
     let attempts = 0
     const { store, user } = setup({
@@ -122,7 +129,7 @@ describe('SummaryModal', () => {
     })
     const key = store.getState().checkout.idempotencyKey
     await user.click(await payButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not reach the store')
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not confirm the result')
     expect(store.getState().checkout.idempotencyKey).toBe(key)
     await user.click(await payButton())
     await waitFor(() => expect(store.getState().checkout.step).toBe('status'))

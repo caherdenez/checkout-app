@@ -5,7 +5,7 @@ import type { TransactionStatus } from '../../api/types'
 import { createAppStore } from '../../app/store'
 import { mockApi, product, renderWithStore } from '../../test/utils'
 import { paymentCreated, startCheckout } from './checkoutSlice'
-import { GIVE_UP_AFTER_MS, POLL_INTERVAL_MS, RETURN_AFTER_SECONDS } from './statusConfig'
+import { GIVE_UP_AFTER_MS, POLL_INTERVAL_MS, RETURN_AFTER_SECONDS, SLOW_POLL_INTERVAL_MS } from './statusConfig'
 import StatusPage from './StatusPage'
 
 const json = (body: unknown, status = 200) =>
@@ -116,11 +116,23 @@ describe('StatusPage', () => {
 
     const asked = statusRequests().length
     await advance(POLL_INTERVAL_MS * 3)
-    expect(statusRequests().length).toBe(asked) // it stopped asking
+    expect(statusRequests().length).toBe(asked) // it asks slowly now, not every few seconds
 
     set('APPROVED')
     await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Check again' }))
     expect(await screen.findByRole('heading', { name: 'Payment approved' })).toBeInTheDocument()
+  })
+
+  it('a payment resolved after the wait still shows its result and closes the flow by itself', async () => {
+    const { set, store } = setup('PENDING')
+    await screen.findByRole('heading', { name: /Processing/ })
+    await advance(GIVE_UP_AFTER_MS + 1000)
+    await screen.findByRole('heading', { name: 'Your payment is still being processed' })
+    set('APPROVED')
+    await advance(SLOW_POLL_INTERVAL_MS)
+    expect(await screen.findByRole('heading', { name: 'Payment approved' })).toBeInTheDocument()
+    await advance(RETURN_AFTER_SECONDS * 1000)
+    expect(store.getState().checkout.step).toBe('product')
   })
 
   it('tells the customer when it cannot check, and recovers by itself', async () => {

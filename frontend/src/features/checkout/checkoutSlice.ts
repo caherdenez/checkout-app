@@ -5,7 +5,7 @@ import type { Customer, Delivery } from '../../api/types'
 export type Step = 'product' | 'form' | 'summary' | 'status'
 
 /**
- * Everything here is persisted (see store.ts), so it must be safe to keep in localStorage:
+ * Everything here is persisted (see store.ts), so it must be safe to keep in sessionStorage:
  * NEVER a card number, expiry or CVC. Those live in component state and die with the page.
  */
 export interface CheckoutState {

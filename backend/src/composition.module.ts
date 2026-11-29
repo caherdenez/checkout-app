@@ -19,6 +19,7 @@ import { SyncTransactionStatus } from './application/use-cases/sync-transaction-
 import {
   GetCustomer,
   GetDelivery,
+  RecoverTransaction,
   GetPaymentTerms,
   GetProduct,
   GetProducts,
@@ -44,6 +45,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
       inject: [
         PRODUCT_REPOSITORY,
         CUSTOMER_REPOSITORY,
+        DELIVERY_REPOSITORY,
         TRANSACTION_REPOSITORY,
         PAYMENT_GATEWAY,
         ConfigService,
@@ -51,14 +53,22 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
       useFactory: (
         products: ProductRepository,
         customers: CustomerRepository,
+        deliveries: DeliveryRepository,
         transactions: TransactionRepository,
         gateway: PaymentGateway,
         config: ConfigService,
       ) =>
-        new CreateTransaction(products, customers, transactions, gateway, {
-          baseFeeInPesos: fee(config, 'BASE_FEE_IN_PESOS', 3_000),
-          deliveryFeeInPesos: fee(config, 'DELIVERY_FEE_IN_PESOS', 8_000),
-        }),
+        new CreateTransaction(
+          products,
+          customers,
+          deliveries,
+          transactions,
+          gateway,
+          {
+            baseFeeInPesos: fee(config, 'BASE_FEE_IN_PESOS', 3_000),
+            deliveryFeeInPesos: fee(config, 'DELIVERY_FEE_IN_PESOS', 8_000),
+          },
+        ),
     },
     {
       provide: SyncTransactionStatus,
@@ -105,6 +115,11 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
       useFactory: (g: PaymentGateway) => new GetPaymentTerms(g),
     },
     {
+      provide: RecoverTransaction,
+      inject: [TRANSACTION_REPOSITORY],
+      useFactory: (t: TransactionRepository) => new RecoverTransaction(t),
+    },
+    {
       provide: GetDelivery,
       inject: [DELIVERY_REPOSITORY],
       useFactory: (r: DeliveryRepository) => new GetDelivery(r),
@@ -119,6 +134,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
     GetProduct,
     GetCustomer,
     GetDelivery,
+    RecoverTransaction,
   ],
 })
 export class CompositionModule {}

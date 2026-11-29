@@ -6,6 +6,7 @@ import type { Transaction } from '../../domain/entities';
 import { DomainError } from '../../domain/errors';
 import type {
   CustomerRepository,
+  DeliveryRepository,
   PaymentGateway,
   ProductRepository,
   TransactionRepository,
@@ -34,6 +35,7 @@ export class CreateTransaction {
   constructor(
     private readonly products: ProductRepository,
     private readonly customers: CustomerRepository,
+    private readonly deliveries: DeliveryRepository,
     private readonly transactions: TransactionRepository,
     private readonly gateway: PaymentGateway,
     private readonly fees: Fees,
@@ -73,8 +75,8 @@ export class CreateTransaction {
   }
 
   /**
-   * An idempotency key identifies ONE purchase. Reusing it for another product, quantity or
-   * customer is a client bug; returning the old purchase would make the user believe the new one
+   * An idempotency key identifies ONE purchase. Reusing it for another product, quantity,
+   * customer or delivery data is a client bug; returning the old purchase would make the user believe the new one
    * was processed, so it is refused instead.
    */
   private replay(
@@ -84,9 +86,21 @@ export class CreateTransaction {
     return this.customers
       .findById(existing.customerId)
       .andThen((customer) =>
+        this.deliveries.findById(existing.id).map((delivery) => ({
+          customer,
+          delivery,
+        })),
+      )
+      .andThen(({ customer, delivery }) =>
         existing.productId === v.productId &&
         existing.quantity === v.quantity &&
-        customer.email === v.customer.email
+        customer.email === v.customer.email &&
+        customer.fullName === v.customer.fullName &&
+        customer.phone === v.customer.phone &&
+        delivery.address === v.delivery.address &&
+        delivery.city === v.delivery.city &&
+        delivery.region === v.delivery.region &&
+        delivery.postalCode === v.delivery.postalCode
           ? okAsync({ ...existing, replayed: true })
           : errAsync(
               DomainError.conflict(

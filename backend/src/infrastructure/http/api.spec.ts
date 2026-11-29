@@ -235,6 +235,27 @@ describe('POST /transactions', () => {
   });
 });
 
+describe('GET /transactions/recover', () => {
+  it('returns the purchase and its access key to whoever holds the idempotency key', async () => {
+    const created = await http.post('/transactions').send(body());
+    const res = await http
+      .get('/transactions/recover')
+      .set('x-idempotency-key', KEY);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(created.body);
+  });
+
+  it('answers 404 for an unknown or malformed key, and without a key', async () => {
+    for (const key of [MISSING, 'nope']) {
+      const res = await http
+        .get('/transactions/recover')
+        .set('x-idempotency-key', key);
+      expect(res.status).toBe(404);
+    }
+    expect((await http.get('/transactions/recover')).status).toBe(404);
+  });
+});
+
 describe('GET /transactions/:id', () => {
   const place = async () => {
     const res = await http.post('/transactions').send(body());
@@ -425,6 +446,7 @@ describe('Swagger', () => {
         '/products/{id}',
         '/quote',
         '/transactions',
+        '/transactions/recover',
         '/transactions/{id}',
       ].sort(),
     );
