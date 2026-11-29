@@ -1,4 +1,4 @@
-import { combineReducers, configureStore } from '@reduxjs/toolkit'
+import { combineReducers, configureStore } from '@reduxjs/toolkit';
 import {
   type WebStorage,
   FLUSH,
@@ -9,9 +9,9 @@ import {
   REHYDRATE,
   persistReducer,
   persistStore,
-} from 'redux-persist'
-import { api } from '../api/api'
-import checkoutReducer from '../features/checkout/checkoutSlice'
+} from 'redux-persist';
+import { api } from '../api/api';
+import checkoutReducer from '../features/checkout/checkoutSlice';
 
 /**
  * sessionStorage as a redux-persist storage: it survives a refresh but not closing the tab, so the
@@ -22,38 +22,45 @@ import checkoutReducer from '../features/checkout/checkoutSlice'
 const storage: WebStorage = {
   getItem: (key) => Promise.resolve(sessionStorage.getItem(key)),
   setItem: (key, value) => {
-    sessionStorage.setItem(key, value)
-    return Promise.resolve()
+    sessionStorage.setItem(key, value);
+    return Promise.resolve();
   },
   removeItem: (key) => {
-    sessionStorage.removeItem(key)
-    return Promise.resolve()
+    sessionStorage.removeItem(key);
+    return Promise.resolve();
   },
-}
+};
 
 const rootReducer = combineReducers({
   [api.reducerPath]: api.reducer,
   checkout: checkoutReducer,
-})
+});
 
 /**
  * Only the checkout slice is persisted (a whitelist, never the other way round): server data comes
  * from the API again, and the slice itself never holds card data.
  */
-export const persistConfig = { key: 'root', version: 1, storage, whitelist: ['checkout'] }
+export const persistConfig = {
+  key: 'root',
+  version: 1,
+  storage,
+  whitelist: ['checkout'],
+};
 
 export const createAppStore = () =>
   configureStore({
     reducer: persistReducer(persistConfig, rootReducer),
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware({
-        serializableCheck: { ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER] },
+        serializableCheck: {
+          ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
+        },
       }).concat(api.middleware),
-  })
+  });
 
-export const store = createAppStore()
-export const persistor = persistStore(store)
+export const store = createAppStore();
+export const persistor = persistStore(store);
 
-export type AppStore = ReturnType<typeof createAppStore>
-export type RootState = ReturnType<typeof rootReducer>
-export type AppDispatch = AppStore['dispatch']
+export type AppStore = ReturnType<typeof createAppStore>;
+export type RootState = ReturnType<typeof rootReducer>;
+export type AppDispatch = AppStore['dispatch'];
