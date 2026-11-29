@@ -48,14 +48,17 @@ export const api = createApi({
       }),
       keepUnusedDataFor: 0,
     }),
-    getTransaction: build.query<Transaction, { id: string; accessKey: string }>(
-      {
-        query: ({ id, accessKey }) => ({
-          url: `/transactions/${id}`,
-          headers: { 'x-access-key': accessKey },
-        }),
-      },
-    ),
+    // POST on purpose: it makes the API reconcile a PENDING payment with the gateway (the plain GET only reads).
+    syncTransaction: build.query<
+      Transaction,
+      { id: string; accessKey: string }
+    >({
+      query: ({ id, accessKey }) => ({
+        url: `/transactions/${id}/sync`,
+        method: 'POST',
+        headers: { 'x-access-key': accessKey },
+      }),
+    }),
   }),
 });
 
@@ -66,5 +69,5 @@ export const {
   useGetPaymentTermsQuery,
   useCreateTransactionMutation,
   useRecoverTransactionQuery,
-  useGetTransactionQuery,
+  useSyncTransactionQuery,
 } = api;

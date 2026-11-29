@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, useGetTransactionQuery } from '../../api/api';
+import { api, useSyncTransactionQuery } from '../../api/api';
 import type { TransactionStatus } from '../../api/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { formatPesos } from '../../lib/format';
@@ -52,14 +52,14 @@ export default function StatusPage() {
   const query = { id: transactionId!, accessKey: accessKey! };
   // Reads what is already known (same cache entry) to decide whether to keep asking: once the
   // payment is resolved nothing is asked about it again.
-  const known = api.endpoints.getTransaction.useQueryState(query).data;
+  const known = api.endpoints.syncTransaction.useQueryState(query).data;
   const alreadyResolved = known !== undefined && FINAL.includes(known.status);
 
   const {
     data: transaction,
     error,
     refetch,
-  } = useGetTransactionQuery(query, {
+  } = useSyncTransactionQuery(query, {
     pollingInterval: alreadyResolved
       ? 0
       : gaveUp

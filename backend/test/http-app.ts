@@ -7,6 +7,7 @@ import {
   GetPaymentTerms,
   GetProduct,
   GetProducts,
+  GetTransaction,
   RecoverTransaction,
 } from '../src/application/use-cases/queries';
 import { QuoteTransaction } from '../src/application/use-cases/quote-transaction';
@@ -76,6 +77,7 @@ export async function createHttpApp(): Promise<{
       },
       { provide: GetPaymentTerms, useValue: new GetPaymentTerms(gateway) },
       { provide: SyncTransactionStatus, useValue: sync },
+      { provide: GetTransaction, useValue: new GetTransaction(transactions) },
       {
         provide: RecoverTransaction,
         useValue: new RecoverTransaction(transactions),

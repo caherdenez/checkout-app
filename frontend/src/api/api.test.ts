@@ -61,14 +61,15 @@ describe('API client', () => {
     expect(await request.clone().json()).toEqual({ idempotencyKey: 'k' });
   });
 
-  it('reads a transaction with its access key in the x-access-key header', async () => {
+  it('syncs a transaction with a POST carrying the access key in the x-access-key header', async () => {
     await makeStore().dispatch(
-      api.endpoints.getTransaction.initiate({
+      api.endpoints.syncTransaction.initiate({
         id: 't1',
         accessKey: 'secret-key',
       }),
     );
-    expect(lastRequest().url).toBe('http://api.test/transactions/t1');
+    expect(lastRequest().method).toBe('POST');
+    expect(lastRequest().url).toBe('http://api.test/transactions/t1/sync');
     expect(lastRequest().headers.get('x-access-key')).toBe('secret-key');
   });
 

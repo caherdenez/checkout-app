@@ -47,7 +47,7 @@ const setup = (initial: TransactionStatus | (() => Response) = 'PENDING') => {
     paymentCreated({ transactionId: 'tx-1', accessKey: 'tx-1.signature' }),
   );
   const apiMock = mockApi({
-    'GET /transactions/tx-1': () => state.handler(),
+    'POST /transactions/tx-1/sync': () => state.handler(),
     'GET /products': [product()],
   });
   const view = renderWithStore(<StatusPage />, store);
@@ -111,7 +111,7 @@ describe('StatusPage', () => {
     store.dispatch(startCheckout(product().id, 2));
     store.dispatch(paymentCreated({ transactionId: 'tx-1', accessKey: 'k' }));
     const mocked = mockApi({
-      'GET /transactions/tx-1': () => json(transaction('APPROVED')),
+      'POST /transactions/tx-1/sync': () => json(transaction('APPROVED')),
       'GET /products': [product()],
     });
     const subscription = store.dispatch(api.endpoints.getProducts.initiate()); // the store page is subscribed

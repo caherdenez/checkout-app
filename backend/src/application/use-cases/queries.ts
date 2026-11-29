@@ -68,6 +68,14 @@ export class GetCustomer {
   }
 }
 
+/** Pure read of a purchase: it never asks the gateway nor changes anything (that is SyncTransactionStatus). */
+export class GetTransaction {
+  constructor(private readonly transactions: TransactionRepository) {}
+  execute(id: string): Res<Transaction> {
+    return this.transactions.findById(id);
+  }
+}
+
 /**
  * Finds the purchase a client started but never saw the answer of (lost response, refresh). The
  * idempotency key is a random UUID only that client knows, so it works as proof of ownership.

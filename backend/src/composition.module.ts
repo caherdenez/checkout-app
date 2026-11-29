@@ -19,6 +19,7 @@ import { SyncTransactionStatus } from './application/use-cases/sync-transaction-
 import {
   GetCustomer,
   GetDelivery,
+  GetTransaction,
   RecoverTransaction,
   GetPaymentTerms,
   GetProduct,
@@ -115,6 +116,11 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
       useFactory: (g: PaymentGateway) => new GetPaymentTerms(g),
     },
     {
+      provide: GetTransaction,
+      inject: [TRANSACTION_REPOSITORY],
+      useFactory: (t: TransactionRepository) => new GetTransaction(t),
+    },
+    {
       provide: RecoverTransaction,
       inject: [TRANSACTION_REPOSITORY],
       useFactory: (t: TransactionRepository) => new RecoverTransaction(t),
@@ -134,6 +140,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
     GetProduct,
     GetCustomer,
     GetDelivery,
+    GetTransaction,
     RecoverTransaction,
   ],
 })

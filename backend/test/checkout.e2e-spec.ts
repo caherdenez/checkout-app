@@ -206,14 +206,14 @@ describe('checkout, end to end', () => {
         .get('/transactions/gw-1')
         .reply(200, gatewayAnswer(KEY_A, 'APPROVED'));
       const approved = await http
-        .get(`/transactions/${id}`)
+        .post(`/transactions/${id}/sync`)
         .set('x-access-key', accessKey);
       expect(approved.status).toBe(200);
       expect(approved.body.status).toBe('APPROVED');
 
       // final: asking again needs no gateway (none mocked) and changes nothing
       const again = await http
-        .get(`/transactions/${id}`)
+        .post(`/transactions/${id}/sync`)
         .set('x-access-key', accessKey);
       expect(again.body.status).toBe('APPROVED');
       expect(await stockOf(KEYBOARD.id)).toBe(KEYBOARD.stock - 2);

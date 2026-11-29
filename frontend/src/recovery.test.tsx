@@ -47,7 +47,7 @@ const routes = (
       terms: { token: 'a', permalink: 'https://t.test/a' },
       personalDataAuth: { token: 'b', permalink: 'https://t.test/b' },
     },
-    'GET /transactions/tx-1': () =>
+    'POST /transactions/tx-1/sync': () =>
       json({
         id: 'tx-1',
         reference: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
