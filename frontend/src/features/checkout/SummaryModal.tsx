@@ -1,4 +1,5 @@
 import {
+  api,
   useGetProductQuery,
   useGetQuoteQuery,
   useCreateTransactionMutation,
@@ -33,13 +34,21 @@ export default function SummaryModal({ secured }: Props) {
     useCreateTransactionMutation();
 
   const pay = async () => {
+    // The acceptance tokens expire: the ones from the form may be old by now, so ask for fresh ones
+    // right before paying. If that request fails, the ones the customer already accepted are used.
+    const request = dispatch(
+      api.endpoints.getPaymentTerms.initiate(undefined, { forceRefetch: true }),
+    );
+    const fresh = await request.unwrap().catch(() => null);
+    request.unsubscribe();
     const result = await createTransaction({
       idempotencyKey: idempotencyKey!,
       productId: productId!,
       quantity,
       cardToken: secured.cardToken,
-      acceptanceToken: secured.acceptanceToken,
-      personalDataAuthToken: secured.personalDataAuthToken,
+      acceptanceToken: fresh?.terms.token ?? secured.acceptanceToken,
+      personalDataAuthToken:
+        fresh?.personalDataAuth.token ?? secured.personalDataAuthToken,
       customer: secured.customer,
       delivery: secured.delivery,
     });

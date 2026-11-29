@@ -277,7 +277,7 @@ the stock is released and the client starts a new attempt with a new idempotency
 | Suite | What | Command |
 |---|---|---|
 | Unit and integration | 267 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
-| Frontend | 159 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
+| Frontend | 161 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
 Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
@@ -285,7 +285,7 @@ Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/car
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
 | Backend | 100% | 94.34% | 100% | 100% |
-| Frontend | 98.42% | 99.55% | 98.97% | 99.43% |
+| Frontend | 98.43% | 99.56% | 98.98% | 99.46% |
 
 The whole payment flow was also run by hand in a browser (375 px viewport) against the real backend,
 the database and the gateway sandbox: an approved payment (stock down, delivery confirmed), a declined

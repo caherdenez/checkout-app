@@ -159,6 +159,39 @@ describe('SummaryModal', () => {
     expect(await payButton()).toBeDisabled();
   });
 
+  it('pays with acceptance tokens requested right before paying, not the ones from the form', async () => {
+    const { api, user } = setup({
+      'GET /payment/terms': {
+        terms: { token: 'fresh_acc', permalink: 'https://t.test/a' },
+        personalDataAuth: { token: 'fresh_pda', permalink: 'https://t.test/b' },
+      },
+    });
+    await user.click(await payButton());
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.url.endsWith('/transactions'))).toBe(true),
+    );
+    const post = api.calls.find((c) => c.url.endsWith('/transactions'))!;
+    expect(await post.clone().json()).toMatchObject({
+      acceptanceToken: 'fresh_acc',
+      personalDataAuthToken: 'fresh_pda',
+    });
+  });
+
+  it('falls back to the accepted tokens when the terms cannot be refreshed', async () => {
+    const { api, user } = setup({
+      'GET /payment/terms': () => json({ message: 'down' }, 500),
+    });
+    await user.click(await payButton());
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.url.endsWith('/transactions'))).toBe(true),
+    );
+    const post = api.calls.find((c) => c.url.endsWith('/transactions'))!;
+    expect(await post.clone().json()).toMatchObject({
+      acceptanceToken: 'acc_tok',
+      personalDataAuthToken: 'pda_tok',
+    });
+  });
+
   it('keeps the same key when the server cannot be reached, so retrying cannot charge twice', async () => {
     let attempts = 0;
     const { store, user } = setup({
