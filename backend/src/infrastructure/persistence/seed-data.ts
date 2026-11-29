@@ -5,7 +5,7 @@ export const seedProducts = [
     description: 'Compact 75% hot-swap keyboard with tactile switches.',
     priceInPesos: 329000,
     stock: 25,
-    imageUrl: 'https://picsum.photos/seed/keyboard/600/600',
+    imageUrl: '/products/keyboard.svg',
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
@@ -13,7 +13,7 @@ export const seedProducts = [
     description: 'Ergonomic mouse, 4000 DPI, 70-hour battery.',
     priceInPesos: 149000,
     stock: 40,
-    imageUrl: 'https://picsum.photos/seed/mouse/600/600',
+    imageUrl: '/products/mouse.svg',
   },
   {
     id: '33333333-3333-4333-8333-333333333333',
@@ -21,7 +21,7 @@ export const seedProducts = [
     description: 'HDMI 4K, SD reader, 3x USB-A and 100W pass-through.',
     priceInPesos: 189000,
     stock: 15,
-    imageUrl: 'https://picsum.photos/seed/hub/600/600',
+    imageUrl: '/products/hub.svg',
   },
   {
     id: '44444444-4444-4444-8444-444444444444',
@@ -29,6 +29,6 @@ export const seedProducts = [
     description: 'Foldable aluminium stand, fits 11 to 17 inch laptops.',
     priceInPesos: 99000,
     stock: 3,
-    imageUrl: 'https://picsum.photos/seed/stand/600/600',
+    imageUrl: '/products/stand.svg',
   },
 ];

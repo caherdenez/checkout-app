@@ -58,16 +58,12 @@ export class CreateTransaction {
     );
   }
 
-  /**
-   * Two requests with the same key can both miss the lookup; the unique reference then rejects the
-   * second one. That is not a failure of the purchase: it exists, so return it. The stock the
-   * failed attempt reserved was rolled back with its database transaction.
-   */
+  /** Concurrent retries can hit either the unique reference or the stock it just reserved. */
   private existingOnConflict(
     v: Valid,
     error: DomainError,
   ): ResultAsync<CreatedTransaction, DomainError> {
-    return error.type === 'PERSISTENCE_ERROR'
+    return error.type === 'PERSISTENCE_ERROR' || error.type === 'OUT_OF_STOCK'
       ? this.transactions
           .findByReference(v.idempotencyKey)
           .andThen((found) => (found ? this.replay(found, v) : errAsync(error)))

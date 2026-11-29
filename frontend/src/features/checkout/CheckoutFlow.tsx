@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { useRecoverTransactionQuery } from '../../api/api';
+import Modal from '../../components/Modal';
 import {
   backToForm,
   paymentCreated,
@@ -30,6 +31,9 @@ export default function CheckoutFlow() {
   const recovery = useRecoverTransactionQuery(idempotencyKey!, {
     skip: !lostCard || !idempotencyKey,
   });
+  const recoveryError = recovery.error;
+  const noOrder =
+    recoveryError && 'status' in recoveryError && recoveryError.status === 404;
   useEffect(() => {
     if (!lostCard) return;
     if (recovery.data) {
@@ -39,10 +43,10 @@ export default function CheckoutFlow() {
           accessKey: recovery.data.accessKey,
         }),
       );
-    } else if (recovery.isError || !idempotencyKey) {
+    } else if (noOrder || !idempotencyKey) {
       dispatch(backToForm());
     }
-  }, [lostCard, recovery.data, recovery.isError, idempotencyKey, dispatch]);
+  }, [lostCard, recovery.data, noOrder, idempotencyKey, dispatch]);
 
   if (step === 'form') {
     return (
@@ -58,5 +62,27 @@ export default function CheckoutFlow() {
     );
   }
   if (step === 'summary' && secured) return <SummaryModal secured={secured} />;
+  if (lostCard && idempotencyKey) {
+    return (
+      <Modal title="Checking your payment" onClose={() => undefined}>
+        {recoveryError && !noOrder && !recovery.isFetching ? (
+          <>
+            <p role="alert">
+              We could not check your payment. It may have gone through.
+            </p>
+            <button type="button" onClick={() => recovery.refetch()}>
+              Check again
+            </button>
+            {/* Never a dead end: leaving forgets this attempt, so say the payment may exist. */}
+            <button type="button" onClick={() => dispatch(resetCheckout())}>
+              Back to the store
+            </button>
+          </>
+        ) : (
+          <p role="status">Looking for your order…</p>
+        )}
+      </Modal>
+    );
+  }
   return null;
 }

@@ -9,7 +9,9 @@ export default function App() {
   if (step === 'status') return <StatusPage />;
   return (
     <>
-      <ProductPage />
+      <div inert={step !== 'product'}>
+        <ProductPage />
+      </div>
       {/* The card and summary steps open over the product page */}
       <CheckoutFlow />
     </>
