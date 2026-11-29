@@ -311,6 +311,10 @@ The frontend is a static site (`frontend/Dockerfile`: build, then nginx as a non
 strict Content Security Policy, HSTS, `nosniff`, `frame-ancestors 'none'` and long caching for hashed assets.
 The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the API at the site's origin.
 
+`render.yaml` is a ready Render Blueprint for the three pieces (API, frontend, PostgreSQL): create the
+account, choose New > Blueprint on this repository and fill in the variables it asks for (the
+secrets are not in the repository). It has not been run yet, so check it on the first deploy.
+
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
 
