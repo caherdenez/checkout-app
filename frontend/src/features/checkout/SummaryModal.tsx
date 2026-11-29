@@ -1,49 +1,73 @@
-import { useGetProductQuery, useGetQuoteQuery, useCreateTransactionMutation } from '../../api/api'
-import { useAppDispatch, useAppSelector } from '../../app/hooks'
-import Modal from '../../components/Modal'
-import { formatPesos } from '../../lib/format'
-import { backToForm, paymentCreated, renewIdempotencyKey } from './checkoutSlice'
-import type { FormResult } from './CheckoutModal'
-import { describePaymentError } from './paymentError'
-import styles from './SummaryModal.module.css'
+import {
+  api,
+  useGetProductQuery,
+  useGetQuoteQuery,
+  useCreateTransactionMutation,
+} from '../../api/api';
+import { useAppDispatch, useAppSelector } from '../../app/hooks';
+import Modal from '../../components/Modal';
+import { formatPesos } from '../../lib/format';
+import {
+  backToForm,
+  paymentCreated,
+  renewIdempotencyKey,
+} from './checkoutSlice';
+import type { FormResult } from './CheckoutModal';
+import { describePaymentError } from './paymentError';
+import styles from './SummaryModal.module.css';
 
-const BRAND_NAME = { visa: 'Visa', mastercard: 'Mastercard' } as const
+const BRAND_NAME = { visa: 'Visa', mastercard: 'Mastercard' } as const;
 
 interface Props {
-  secured: FormResult
+  secured: FormResult;
 }
 
 /** Step 3: the summary, in a sheet over the backdrop, with the button that actually pays. */
 export default function SummaryModal({ secured }: Props) {
-  const dispatch = useAppDispatch()
-  const checkout = useAppSelector((state) => state.checkout)
-  const { productId, quantity, idempotencyKey } = checkout
+  const dispatch = useAppDispatch();
+  const checkout = useAppSelector((state) => state.checkout);
+  const { productId, quantity, idempotencyKey } = checkout;
 
-  const product = useGetProductQuery(productId!)
-  const quote = useGetQuoteQuery({ productId: productId!, quantity })
-  const [createTransaction, { isLoading, error }] = useCreateTransactionMutation()
+  const product = useGetProductQuery(productId!);
+  const quote = useGetQuoteQuery({ productId: productId!, quantity });
+  const [createTransaction, { isLoading, error }] =
+    useCreateTransactionMutation();
 
   const pay = async () => {
+    // The acceptance tokens expire: the ones from the form may be old by now, so ask for fresh ones
+    // right before paying. If that request fails, the ones the customer already accepted are used.
+    const request = dispatch(
+      api.endpoints.getPaymentTerms.initiate(undefined, { forceRefetch: true }),
+    );
+    const fresh = await request.unwrap().catch(() => null);
+    request.unsubscribe();
     const result = await createTransaction({
       idempotencyKey: idempotencyKey!,
       productId: productId!,
       quantity,
       cardToken: secured.cardToken,
-      acceptanceToken: secured.acceptanceToken,
-      personalDataAuthToken: secured.personalDataAuthToken,
+      acceptanceToken: fresh?.terms.token ?? secured.acceptanceToken,
+      personalDataAuthToken:
+        fresh?.personalDataAuth.token ?? secured.personalDataAuthToken,
       customer: secured.customer,
       delivery: secured.delivery,
-    })
+    });
     if (result.data) {
-      dispatch(paymentCreated({ transactionId: result.data.id, accessKey: result.data.accessKey }))
-      return
+      dispatch(
+        paymentCreated({
+          transactionId: result.data.id,
+          accessKey: result.data.accessKey,
+        }),
+      );
+      return;
     }
     // A refusal is final for this key; only an unreachable server leaves the attempt open.
-    if (!describePaymentError(result.error).canRetry) dispatch(renewIdempotencyKey())
-  }
+    if (!describePaymentError(result.error).canRetry)
+      dispatch(renewIdempotencyKey());
+  };
 
-  const problem = error ? describePaymentError(error) : null
-  const amounts = quote.data
+  const problem = error ? describePaymentError(error) : null;
+  const amounts = quote.data;
 
   return (
     <Modal title="Review your order" onClose={() => dispatch(backToForm())}>
@@ -53,8 +77,18 @@ export default function SummaryModal({ secured }: Props) {
         {quote.isLoading && <p role="status">Calculating the total…</p>}
         {quote.isError && (
           <div role="alert" className={styles.error}>
-            <p>{quote.error && 'status' in quote.error && quote.error.status === 409 ? 'There are not enough units available.' : 'We could not calculate the total.'}</p>
-            <button type="button" className={styles.secondary} onClick={() => dispatch(backToForm())}>
+            <p>
+              {quote.error &&
+              'status' in quote.error &&
+              quote.error.status === 409
+                ? 'There are not enough units available.'
+                : 'We could not calculate the total.'}
+            </p>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => dispatch(backToForm())}
+            >
               Go back
             </button>
           </div>
@@ -64,7 +98,8 @@ export default function SummaryModal({ secured }: Props) {
           <dl className={styles.amounts}>
             <div>
               <dt>
-                Product ({amounts.quantity} × {formatPesos(amounts.unitPriceInPesos)})
+                Product ({amounts.quantity} ×{' '}
+                {formatPesos(amounts.unitPriceInPesos)})
               </dt>
               <dd>{formatPesos(amounts.subtotalInPesos)}</dd>
             </div>
@@ -97,14 +132,28 @@ export default function SummaryModal({ secured }: Props) {
         )}
 
         <div className={styles.actions}>
-          <button type="button" className={styles.secondary} onClick={() => dispatch(backToForm())} disabled={isLoading}>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => dispatch(backToForm())}
+            disabled={isLoading}
+          >
             Back
           </button>
-          <button type="button" className={styles.primary} onClick={pay} disabled={isLoading || !amounts}>
-            {isLoading ? 'Processing…' : amounts ? `Pay ${formatPesos(amounts.totalInPesos)}` : 'Pay'}
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={pay}
+            disabled={isLoading || !amounts || problem?.canRetry === false}
+          >
+            {isLoading
+              ? 'Processing…'
+              : amounts
+                ? `Pay ${formatPesos(amounts.totalInPesos)}`
+                : 'Pay'}
           </button>
         </div>
       </div>
     </Modal>
-  )
+  );
 }

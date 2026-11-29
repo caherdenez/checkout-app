@@ -235,7 +235,28 @@ describe('POST /transactions', () => {
   });
 });
 
-describe('GET /transactions/:id', () => {
+describe('GET /transactions/recover', () => {
+  it('returns the purchase and its access key to whoever holds the idempotency key', async () => {
+    const created = await http.post('/transactions').send(body());
+    const res = await http
+      .get('/transactions/recover')
+      .set('x-idempotency-key', KEY);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(created.body);
+  });
+
+  it('answers 404 for an unknown or malformed key, and without a key', async () => {
+    for (const key of [MISSING, 'nope']) {
+      const res = await http
+        .get('/transactions/recover')
+        .set('x-idempotency-key', key);
+      expect(res.status).toBe(404);
+    }
+    expect((await http.get('/transactions/recover')).status).toBe(404);
+  });
+});
+
+describe('transactions/:id', () => {
   const place = async () => {
     const res = await http.post('/transactions').send(body());
     return { id: res.body.id as string, key: res.body.accessKey as string };
@@ -249,10 +270,12 @@ describe('GET /transactions/:id', () => {
       currency: 'COP',
     });
 
-  it('syncs a PENDING payment with the gateway and returns the approval', async () => {
+  it('POST sync reconciles a PENDING payment with the gateway and returns the approval', async () => {
     const { id, key } = await place();
     gateway.get = approved;
-    const res = await http.get(`/transactions/${id}`).set('x-access-key', key);
+    const res = await http
+      .post(`/transactions/${id}/sync`)
+      .set('x-access-key', key);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('APPROVED');
     expect(res.body).not.toHaveProperty('accessKey');
@@ -269,12 +292,32 @@ describe('GET /transactions/:id', () => {
         amountInPesos: 211_000,
         currency: 'COP',
       });
-    await http.get(`/transactions/${id}`).set('x-access-key', key);
+    await http.post(`/transactions/${id}/sync`).set('x-access-key', key);
     const again = await http
-      .get(`/transactions/${id}`)
+      .post(`/transactions/${id}/sync`)
       .set('x-access-key', key);
     expect(again.body.status).toBe('DECLINED');
     expect(stock()).toBe(5);
+  });
+
+  it('GET is a pure read: it never asks the gateway nor changes a PENDING payment', async () => {
+    const { id, key } = await place();
+    gateway.get = approved;
+    gateway.calls.length = 0;
+    const res = await http.get(`/transactions/${id}`).set('x-access-key', key);
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('PENDING');
+    expect(gateway.calls).toEqual([]);
+  });
+
+  it('POST sync needs the access key of that purchase', async () => {
+    const { id } = await place();
+    expect((await http.post(`/transactions/${id}/sync`)).status).toBe(401);
+    const other = new AccessKeys(ACCESS_SECRET).issue(MISSING);
+    expect(
+      (await http.post(`/transactions/${id}/sync`).set('x-access-key', other))
+        .status,
+    ).toBe(404);
   });
 
   it('requires a valid access key: none, forged and another purchase never see the data', async () => {
@@ -425,7 +468,9 @@ describe('Swagger', () => {
         '/products/{id}',
         '/quote',
         '/transactions',
+        '/transactions/recover',
         '/transactions/{id}',
+        '/transactions/{id}/sync',
       ].sort(),
     );
     const props = res.body.components.schemas.CreateTransactionDto.properties;

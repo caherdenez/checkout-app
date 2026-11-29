@@ -23,9 +23,10 @@ export const products = pgTable(
   (t) => [check('products_stock_non_negative', sql`${t.stock} >= 0`)],
 );
 
+// One row per purchase (a snapshot): a later purchase must never rewrite an earlier one's contact data.
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(),
-  email: text('email').notNull().unique(),
+  email: text('email').notNull(),
   fullName: text('full_name').notNull(),
   phone: text('phone').notNull(),
 });

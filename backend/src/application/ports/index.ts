@@ -32,8 +32,8 @@ export interface DeliveryRepository {
 
 export interface TransactionRepository {
   /**
-   * One DB transaction: reserves stock (UPDATE ... WHERE stock >= qty), creates or updates the
-   * customer (by email), creates the PENDING transaction and its delivery. OUT_OF_STOCK / NOT_FOUND
+   * One DB transaction: reserves stock (UPDATE ... WHERE stock >= qty), creates the customer
+   * snapshot of this purchase (never shared between purchases), creates the PENDING transaction and its delivery. OUT_OF_STOCK / NOT_FOUND
    * (product) leave nothing behind: no customer is stored or changed for a purchase that never was.
    */
   create(

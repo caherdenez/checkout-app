@@ -1,4 +1,4 @@
-import { ResultAsync, ok, okAsync } from 'neverthrow';
+import { ResultAsync, ok } from 'neverthrow';
 import {
   FakeCustomers,
   FakeDeliveries,

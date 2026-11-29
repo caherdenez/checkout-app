@@ -101,9 +101,9 @@ domain or application layers; the HTTP layer is the only place that turns an err
 
 ```
 validate command
-  -> transaction with this idempotency key already exists? same purchase: return it, different: 409
+  -> transaction with this idempotency key already exists? same purchase (product, quantity, customer and delivery): return it, anything different: 409
   -> product -> stock check -> amounts (product + base fee + delivery fee)
-  -> ONE DB transaction: reserve stock + store/update customer + create PENDING transaction and delivery
+  -> ONE DB transaction: reserve stock + store the customer snapshot + create PENDING transaction and delivery
   -> payment gateway (with the two accepted tokens) -> verify its answer -> store gateway id / status
         |__ definitive failure (4xx): transaction ERROR, stock released, error returned
         |__ ambiguous (timeout, 5xx) or inconsistent answer: stays PENDING, resolved later by reference
@@ -148,8 +148,9 @@ over a dimmed backdrop -> **3** summary in a sheet over the backdrop -> **4** fi
 **5** product again with the stock updated. Details in [frontend/README.md](frontend/README.md).
 
 - **State:** Redux Toolkit holds the checkout (step, product, contact and delivery data, idempotency
-  key, transaction id, access key) and `redux-persist` saves it through a whitelist, so a reload
-  continues where the customer was. RTK Query holds the server data; the acceptance terms are never cached.
+  key, transaction id, access key) and `redux-persist` saves it in `sessionStorage` through a whitelist, so a reload
+  continues where the customer was and closing the tab forgets it. If the page reloads while a payment
+  was being sent, the idempotency key recovers it (`GET /transactions/recover`) instead of asking again. RTK Query holds the server data; the acceptance terms are never cached.
 - **Card data:** Visa and Mastercard are detected while typing and the card is validated in the browser
   (Luhn, expiry valid through the last day of the month, CVC). The card number and CVC live only in the form's
   state and go only to the payment gateway, with the public key, to obtain a token; the backend receives the token.
@@ -176,7 +177,7 @@ erDiagram
   }
   customers {
     uuid id PK
-    text email UK
+    text email "one row per purchase (snapshot)"
     text full_name
     text phone
   }
@@ -222,7 +223,9 @@ Interactive documentation (Swagger UI) at `/docs`, OpenAPI document at `/docs-js
 | GET | `/quote?productId=&quantity=` | What a purchase would cost (product, base fee, delivery fee, total): the exact amounts the payment will use. Read only |
 | GET | `/payment/terms` | The two contracts to accept before paying (token + link each) |
 | POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey` (201 when created, 200 when a retry returns the existing purchase); returns the `accessKey` |
-| GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction. Needs `x-access-key` |
+| GET | `/transactions/recover` | Finds the purchase started with the `x-idempotency-key` header (lost response, reload) and returns it with its `accessKey`; 404 when none |
+| GET | `/transactions/:id` | The transaction as stored. A pure read: no gateway call, no changes. Needs `x-access-key` |
+| POST | `/transactions/:id/sync` | Reconciles a PENDING transaction with the gateway (may approve, decline, release stock, confirm the delivery) and returns it. Needs `x-access-key` |
 | GET | `/customers/:id`, `/deliveries/:id` | The customer / delivery of a payment (delivery id = transaction id). Need `x-access-key` |
 | GET | `/health` | Liveness: the process is up |
 | GET | `/ready` | Readiness: PostgreSQL answers and the schema exists (503 otherwise) |
@@ -240,7 +243,7 @@ cases over in-memory adapters (`backend/test/http-app.ts`): no database, no netw
 3. `POST /transactions` with the card token, the two acceptance tokens, the customer, the delivery and a
    fresh `idempotencyKey` (a UUID generated once per checkout attempt). The stock is reserved and the
    payment starts. The response carries the `accessKey`.
-4. The browser polls `GET /transactions/:id` with that key. While PENDING each call asks the gateway;
+4. The browser polls `POST /transactions/:id/sync` with that key. While PENDING each call asks the gateway;
    when it answers APPROVED the transaction is approved and the delivery confirmed. There are no
    webhooks: the sandbox account is shared.
 5. The browser goes back to the product page, whose stock is already up to date.
@@ -254,7 +257,7 @@ the stock is released and the client starts a new attempt with a new idempotency
   `whitelist` and `forbidNonWhitelisted`, so any extra field (a card number, a CVC) is a 400 that does
   not echo the value back, and a token that looks like a card number is rejected by the use case.
 - **Access to personal data:** creating a payment returns an `accessKey` (`<transactionId>.<HMAC>`,
-  signed with `ACCESS_KEY_SECRET`, nothing stored, the same one on a retry). `GET /transactions/:id`,
+  signed with `ACCESS_KEY_SECRET`, nothing stored, the same one on a retry). `GET /transactions/:id`, `POST /transactions/:id/sync`,
   `/customers/:id` and `/deliveries/:id` require it in the `x-access-key` header and only return data
   of the purchase it was issued for: a missing or forged key is a 401, a genuine key of another
   purchase is a 404 identical to a missing record. The key is a bearer secret, so the frontend keeps
@@ -274,16 +277,16 @@ the stock is released and the client starts a new attempt with a new idempotency
 
 | Suite | What | Command |
 |---|---|---|
-| Unit and integration | 246 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
-| Frontend | 156 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
+| Unit and integration | 269 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| Frontend | 161 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
 Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
 
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
-| Backend | 100% | 94.94% | 100% | 100% |
-| Frontend | 98.37% | 99.54% | 98.95% | 99.42% |
+| Backend | 100% | 94.11% | 100% | 100% |
+| Frontend | 98.43% | 99.56% | 98.98% | 99.46% |
 
 The whole payment flow was also run by hand in a browser (375 px viewport) against the real backend,
 the database and the gateway sandbox: an approved payment (stock down, delivery confirmed), a declined
@@ -308,6 +311,10 @@ The frontend is a static site (`frontend/Dockerfile`: build, then nginx as a non
 strict Content Security Policy, HSTS, `nosniff`, `frame-ancestors 'none'` and long caching for hashed assets.
 The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the API at the site's origin.
 
+`render.yaml` is a ready Render Blueprint for the three pieces (API, frontend, PostgreSQL): create the
+account, choose New > Blueprint on this repository and fill in the variables it asks for (the
+secrets are not in the repository). It has not been run yet, so check it on the first deploy.
+
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
 
@@ -320,6 +327,7 @@ The backend image was built and run for real against an empty database: it migra
   may still be charged. The cost is that such a payment would hold its units until resolved.
 - **Stale reservations are reconciled lazily, in the background.** Product reads kick off
   `ResolveStalePending` (at most once a minute, never waiting on it); there is no scheduler.
+- **No browser end-to-end suite yet.** The UI is tested in jsdom and the API end to end on real PostgreSQL; a small Playwright smoke (phone and desktop viewports) is the next addition.
 - **No webhooks**; the browser polls. The sandbox account is shared between candidates.
 - **The rate limiter keeps its counters in memory**, so the limit is per instance. Use a shared store
   before running several instances.

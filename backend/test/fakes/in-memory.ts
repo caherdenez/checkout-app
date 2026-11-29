@@ -79,11 +79,8 @@ export class FakeTransactions implements TransactionRepository {
       return errAsync(DomainError.persistence());
     }
     product.stock -= data.quantity; // reservation
-    // the customer is stored only now that the purchase can no longer fail
-    const known = [...this.w.customers.values()].find(
-      (c) => c.email === customer.email,
-    );
-    const stored: Customer = { ...customer, id: known?.id ?? randomUUID() };
+    // one customer snapshot per purchase, stored only now that it can no longer fail
+    const stored: Customer = { ...customer, id: randomUUID() };
     this.w.customers.set(stored.id, stored);
     const now = new Date();
     const tx: Transaction = {

@@ -22,6 +22,7 @@ export interface PaymentGatewayConfig {
 const CENTS = 100;
 const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
 // Timeouts, network failures, 5xx and unreadable bodies: the outcome is unknown.
+const AMBIGUOUS_4XX = new Set([408, 409, 425, 429]);
 const unknown = (message: string) => err(DomainError.gateway(message, true));
 
 const asRecord = (v: unknown): Record<string, unknown> =>
@@ -181,7 +182,8 @@ export class HttpPaymentGateway implements PaymentGateway {
         } catch {
           return unknown('payment gateway unreachable');
         }
-        if (res.status >= 500) {
+        // 408/409/425/429 can arrive after the provider already created the payment: ambiguous too.
+        if (res.status >= 500 || AMBIGUOUS_4XX.has(res.status)) {
           return unknown(`payment gateway error (${res.status})`);
         }
         if (!res.ok) {

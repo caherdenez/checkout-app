@@ -158,7 +158,7 @@ describe('TransactionRepository', () => {
       'Ana',
     );
   });
-  it('a successful purchase creates the customer, and a later one updates it by email', async () => {
+  it('each purchase keeps its own customer snapshot: a later one never rewrites an earlier one', async () => {
     const first = await newTx(seedProducts[1].id, 1, 'ref-cust-1');
     const again = (
       await place(seedProducts[1].id, 1, 'ref-cust-2', {
@@ -167,14 +167,13 @@ describe('TransactionRepository', () => {
         phone: '999',
       })
     )._unsafeUnwrap();
-    expect(again.customerId).toBe(first.customerId);
+    expect(again.customerId).not.toBe(first.customerId);
     expect(
       (await customerRepo.findById(first.customerId))._unsafeUnwrap(),
-    ).toMatchObject({
-      email: 'a@b.co',
-      fullName: 'Ana M',
-      phone: '999',
-    });
+    ).toMatchObject({ email: 'a@b.co', fullName: 'Ana', phone: '300' });
+    expect(
+      (await customerRepo.findById(again.customerId))._unsafeUnwrap(),
+    ).toMatchObject({ fullName: 'Ana M', phone: '999' });
   });
   it('finds a transaction by reference, or null', async () => {
     const tx = await newTx(seedProducts[1].id, 1, 'ref-by-reference');
