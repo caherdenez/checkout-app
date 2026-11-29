@@ -284,7 +284,7 @@ temporarily, the client offers a status check rather than asking for the card ag
 | Suite | What | Command |
 |---|---|---|
 | Unit and integration | 277 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
-| Frontend | 164 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
+| Frontend | 166 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
 Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
@@ -292,7 +292,7 @@ Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/car
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
 | Backend | 100% | 94.13% | 100% | 100% |
-| Frontend | 98.06% | 99.21% | 97.97% | 99.23% |
+| Frontend | 98.07% | 99.21% | 98.01% | 99.23% |
 
 Latest QA (2026-11-29): Chrome passed a mobile (375 × 667) approval with a reload during the payment
 request, and a desktop (1440 × 900) decline with stock unchanged. Both used simulated HTTP responses;
@@ -318,11 +318,15 @@ The frontend is a static site (`frontend/Dockerfile`: build, then nginx as a non
 strict Content Security Policy, HSTS, `nosniff`, `frame-ancestors 'none'` and long caching for hashed assets.
 The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the API at the site's origin.
 
-`render.yaml` is a ready Render Blueprint for the three pieces (API, frontend, PostgreSQL): create the
-account, choose New > Blueprint on this repository and fill in the variables it asks for (the
-secrets are not in the repository). It has not been run yet, so check it on the first deploy.
-Use the exact HTTPS frontend origin for `CORS_ORIGIN` and the HTTPS API base URL for `VITE_API_URL`.
-The frontend values are build arguments: redeploy the frontend if they change.
+`render.yaml` is a ready Render Blueprint for the API and the frontend; PostgreSQL is an external
+free database (Neon), because Render's free one is deleted after 30 days. Create the database, then
+New > Blueprint on this repository and fill in the variables it asks for (the secrets are not in the
+repository). `VITE_API_URL` and `CORS_ORIGIN` point at each other: use the exact HTTPS frontend origin
+for `CORS_ORIGIN` and the HTTPS API base URL for `VITE_API_URL`, set them once both services have
+their URLs, then redeploy the frontend (its values are build arguments, compiled in).
+
+On the free plan the API sleeps after 15 minutes without traffic: the first request after that takes
+about a minute while it starts again.
 
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
