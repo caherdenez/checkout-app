@@ -42,10 +42,21 @@ function PdfPreview({ title, url }: { title: string; url: string }) {
     <>
       {preview === undefined && <p role="status">Loading the official PDF…</p>}
       {preview === null && (
-        <p role="status">
-          We couldn’t show the PDF here. You can copy the official link to read
-          it.
-        </p>
+        <>
+          <p role="status">
+            We couldn’t show the PDF here. Open it or copy the official link to
+            read it.
+          </p>
+          {/* The document host does not allow reading it from this page (no CORS): never a dead end. */}
+          <a
+            className={styles.open}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open the PDF
+          </a>
+        </>
       )}
       {preview && (
         <iframe

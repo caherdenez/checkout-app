@@ -170,6 +170,10 @@ describe('CheckoutModal', () => {
     expect(
       await within(panel).findByText(/couldn’t show the PDF/),
     ).toBeInTheDocument();
+    const open = within(panel).getByRole('link', { name: 'Open the PDF' });
+    expect(open).toHaveAttribute('href', terms.terms.permalink);
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
     const link = within(panel).getByLabelText('Official document link');
     expect(link).toHaveValue(terms.terms.permalink);
     expect(link).toHaveAttribute('readonly');

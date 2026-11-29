@@ -240,8 +240,9 @@ cases over in-memory adapters (`backend/test/http-app.ts`): no database, no netw
 
 1. The browser tokenizes the card with the gateway's public key. **The card number and CVC never reach this API.**
 2. The browser reads `GET /payment/terms` and shows the two contracts; the customer accepts both.
-   Each document opens in the checkout if its server allows the browser to fetch the PDF. Otherwise,
-   the customer can copy the official link without being redirected. The gateway requires both
+   Each document opens in the checkout if its server allows the browser to fetch the PDF. Otherwise
+   (the sandbox's document host sends no CORS headers), the customer opens it in a new tab or copies
+   the official link; the checkout and its data stay as they were. The gateway requires both
    acceptances; their tokens expire, so they are never cached.
 3. `POST /transactions` with the card token, the two acceptance tokens, the customer, the delivery and a
    fresh `idempotencyKey` (a UUID generated once per checkout attempt). The stock is reserved and the

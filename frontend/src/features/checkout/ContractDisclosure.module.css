@@ -13,6 +13,13 @@
   cursor: pointer;
 }
 
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
 .panel {
   margin-top: 8px;
   padding: 12px;
