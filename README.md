@@ -311,9 +311,14 @@ The frontend is a static site (`frontend/Dockerfile`: build, then nginx as a non
 strict Content Security Policy, HSTS, `nosniff`, `frame-ancestors 'none'` and long caching for hashed assets.
 The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the API at the site's origin.
 
-`render.yaml` is a ready Render Blueprint for the three pieces (API, frontend, PostgreSQL): create the
-account, choose New > Blueprint on this repository and fill in the variables it asks for (the
-secrets are not in the repository). It has not been run yet, so check it on the first deploy.
+`render.yaml` is a ready Render Blueprint for the API and the frontend; PostgreSQL is an external
+free database (Neon), because Render's free one is deleted after 30 days. Create the database, then
+New > Blueprint on this repository and fill in the variables it asks for (the secrets are not in the
+repository). `VITE_API_URL` and `CORS_ORIGIN` point at each other: set them once both services have
+their URLs, then redeploy the frontend (its values are compiled in).
+
+On the free plan the API sleeps after 15 minutes without traffic: the first request after that takes
+about a minute while it starts again.
 
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
