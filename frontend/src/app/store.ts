@@ -1,5 +1,6 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit'
 import {
+  type WebStorage,
   FLUSH,
   PAUSE,
   PERSIST,
@@ -9,9 +10,25 @@ import {
   persistReducer,
   persistStore,
 } from 'redux-persist'
-import storage from 'redux-persist/lib/storage'
 import { api } from '../api/api'
 import checkoutReducer from '../features/checkout/checkoutSlice'
+
+/**
+ * localStorage as a redux-persist storage. Written by hand because the packaged
+ * `redux-persist/lib/storage` arrives wrapped in `{ default }` under Vite's ES modules and then has
+ * no getItem (the page stayed blank in a real browser while Jest, which is CommonJS, passed).
+ */
+const storage: WebStorage = {
+  getItem: (key) => Promise.resolve(localStorage.getItem(key)),
+  setItem: (key, value) => {
+    localStorage.setItem(key, value)
+    return Promise.resolve()
+  },
+  removeItem: (key) => {
+    localStorage.removeItem(key)
+    return Promise.resolve()
+  },
+}
 
 const rootReducer = combineReducers({
   [api.reducerPath]: api.reducer,

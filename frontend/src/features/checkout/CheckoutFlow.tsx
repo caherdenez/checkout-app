@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '../../app/hooks'
-import { resetCheckout, saveForm } from './checkoutSlice'
+import { backToForm, resetCheckout, saveForm } from './checkoutSlice'
 import CheckoutModal, { type FormResult } from './CheckoutModal'
 import SummaryModal from './SummaryModal'
 
@@ -12,6 +12,13 @@ export default function CheckoutFlow() {
   const dispatch = useAppDispatch()
   const step = useAppSelector((state) => state.checkout.step)
   const [secured, setSecured] = useState<FormResult | null>(null)
+
+  // After a reload the saved step can be the summary, but the card token was never saved (by design):
+  // go back to the form, where the contact and delivery data are still filled in, and ask for the card again.
+  const lostCard = step === 'summary' && secured === null
+  useEffect(() => {
+    if (lostCard) dispatch(backToForm())
+  }, [lostCard, dispatch])
 
   if (step === 'form') {
     return (
