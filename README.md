@@ -76,7 +76,9 @@ Invalid or missing values stop the app at startup with a clear message; nothing 
 
 Ports and adapters. Dependencies only point inwards, and an architecture test
 (`backend/src/architecture.spec.ts`) fails the build if `domain/` or `application/` import
-`@nestjs`, `drizzle-orm`, `pg` or `infrastructure/`, or if they `throw`.
+`@nestjs`, `drizzle-orm`, `pg` or `infrastructure/`, or if they `throw`. The guard inspects
+TypeScript syntax (including side-effect imports, re-exports, dynamic imports and `require`),
+and tests its own detection rules. It is a guardrail, not a proof of every architectural property.
 
 ```mermaid
 flowchart LR
@@ -285,7 +287,7 @@ temporarily, the client offers a status check rather than asking for the card ag
 
 | Suite | What | Command |
 |---|---|---|
-| Unit and integration | 277 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| Unit and integration | 284 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
 | Frontend | 176 tests (Jest + Testing Library + jsdom): card validation, contract preview, store and persistence, API client, screens, and checkout with reload against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
