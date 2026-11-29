@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { persistStore, type Persistor } from 'redux-persist';
 import { PersistGate } from 'redux-persist/integration/react';
@@ -176,6 +177,32 @@ describe('recovering the checkout after a reload', () => {
       c.url.includes('/transactions/tx-1'),
     )!;
     expect(request.headers.get('x-access-key')).toBe('tx-1.signature');
+  });
+
+  it('does not ask for a new card when recovery fails temporarily', async () => {
+    let recoveries = 0;
+    const api = routes(() =>
+      ++recoveries === 1
+        ? json({ message: 'Unavailable' }, 503)
+        : json({ id: 'tx-1', accessKey: 'tx-1.signature' }),
+    );
+    const { store } = await reload((s) => {
+      s.dispatch(startCheckout(product().id, 2));
+      s.dispatch(saveForm({ customer, delivery }));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'It may have gone through',
+    );
+    expect(store.getState().checkout.step).toBe('summary');
+    expect(screen.queryByLabelText('Card number')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(
+      await screen.findByRole('heading', { name: /Processing your payment/ }),
+    ).toBeInTheDocument();
+    const attempts = api.calls.filter((call) => call.url.endsWith('/recover'));
+    expect(
+      attempts.map((call) => call.headers.get('x-idempotency-key')),
+    ).toEqual(Array(2).fill(store.getState().checkout.idempotencyKey));
   });
 
   it('keeps the same idempotency key, so a retry after a reload still cannot charge twice', async () => {

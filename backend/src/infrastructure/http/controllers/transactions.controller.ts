@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   Post,
@@ -46,6 +47,8 @@ import {
 @ApiTags('transactions')
 @Controller('transactions')
 export class TransactionsController {
+  private readonly logger = new Logger(TransactionsController.name);
+
   constructor(
     @Inject(CreateTransaction) private readonly create: CreateTransaction,
     @Inject(SyncTransactionStatus) private readonly sync: SyncTransactionStatus,
@@ -66,7 +69,7 @@ export class TransactionsController {
   @ApiNotFoundResponse({ description: 'Unknown product' })
   @ApiConflictResponse({ description: 'Out of stock' })
   @ApiBadGatewayResponse({
-    description: 'The gateway rejected the payment request',
+    description: 'A confirmed gateway rejection includes code GATEWAY_REJECTED',
   })
   @ApiOkResponse({
     type: CreatedTransactionResponse,
@@ -78,6 +81,12 @@ export class TransactionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const tx = await respond(this.create.execute(body));
+    this.logger.log({
+      event: 'payment.create.result',
+      transactionId: tx.id,
+      status: tx.status,
+      replayed: tx.replayed,
+    });
     res.status(tx.replayed ? HttpStatus.OK : HttpStatus.CREATED);
     return toCreatedTransactionResponse(tx, this.accessKeys.issue(tx.id));
   }
@@ -134,6 +143,14 @@ export class TransactionsController {
     @GrantedTransactionId() granted: string,
   ) {
     if (granted !== id) throw new NotFoundException('Not found');
-    return toTransactionResponse(await respond(this.sync.execute(id)));
+    const tx = await respond(this.sync.execute(id));
+    if (tx.status !== 'PENDING') {
+      this.logger.log({
+        event: 'payment.sync.result',
+        transactionId: tx.id,
+        status: tx.status,
+      });
+    }
+    return toTransactionResponse(tx);
   }
 }

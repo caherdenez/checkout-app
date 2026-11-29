@@ -24,7 +24,12 @@ export const toHttpException = (error: DomainError): HttpException => {
     case 'OUT_OF_STOCK':
       return new ConflictException('Product is out of stock');
     case 'GATEWAY_ERROR':
-      return new BadGatewayException('Payment gateway error');
+      return new BadGatewayException({
+        statusCode: 502,
+        message: 'Payment gateway error',
+        error: 'Bad Gateway',
+        ...(error.ambiguous ? {} : { code: 'GATEWAY_REJECTED' }),
+      });
     case 'PERSISTENCE_ERROR':
       return new InternalServerErrorException('Internal server error');
   }

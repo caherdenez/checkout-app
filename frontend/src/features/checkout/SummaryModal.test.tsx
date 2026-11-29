@@ -117,7 +117,7 @@ describe('SummaryModal', () => {
 
   it('shows progress and cannot be submitted twice while the payment is being created', async () => {
     let release!: () => void;
-    const { api, user } = setup({
+    const { api, store, user } = setup({
       'POST /transactions': () =>
         new Promise<Response>(
           (resolve) => (release = () => resolve(json(created, 201))),
@@ -127,9 +127,33 @@ describe('SummaryModal', () => {
     const busy = await screen.findByRole('button', { name: 'Processing…' });
     expect(busy).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(store.getState().checkout.step).toBe('summary');
     await user.click(busy);
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     release();
+    await waitFor(() => expect(store.getState().checkout.step).toBe('status'));
+  });
+
+  it('locks Back and Escape before requesting the payment, while terms are refreshing', async () => {
+    let release!: (response: Response) => void;
+    const { api, store, user } = setup({
+      'GET /payment/terms': () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await user.click(await payButton());
+    expect(
+      await screen.findByRole('button', { name: 'Processing…' }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(store.getState().checkout.step).toBe('summary');
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    release(json({}, 503));
+    await waitFor(() => expect(store.getState().checkout.step).toBe('status'));
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
   it.each([
@@ -140,7 +164,14 @@ describe('SummaryModal', () => {
     'answers %i with a clear message and a fresh idempotency key',
     async (status, message, renewed) => {
       const { store, user } = setup({
-        'POST /transactions': () => json({ message: 'x' }, status),
+        'POST /transactions': () =>
+          json(
+            {
+              message: 'x',
+              ...(status === 502 ? { code: 'GATEWAY_REJECTED' } : {}),
+            },
+            status,
+          ),
       });
       const before = store.getState().checkout.idempotencyKey;
       await user.click(await payButton());
@@ -152,7 +183,7 @@ describe('SummaryModal', () => {
 
   it('after a refusal the same card token cannot be paid again: Pay stays disabled until the user goes back', async () => {
     const { user } = setup({
-      'POST /transactions': () => json({ message: 'x' }, 502),
+      'POST /transactions': () => json({ code: 'GATEWAY_REJECTED' }, 502),
     });
     await user.click(await payButton());
     await screen.findByRole('alert');
@@ -192,24 +223,36 @@ describe('SummaryModal', () => {
     });
   });
 
-  it('keeps the same key when the server cannot be reached, so retrying cannot charge twice', async () => {
-    let attempts = 0;
-    const { store, user } = setup({
-      'POST /transactions': () => {
-        attempts += 1;
-        if (attempts === 1) throw new TypeError('network down');
-        return json(created, 201);
-      },
-    });
-    const key = store.getState().checkout.idempotencyKey;
-    await user.click(await payButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'could not confirm the result',
-    );
-    expect(store.getState().checkout.idempotencyKey).toBe(key);
-    await user.click(await payButton());
-    await waitFor(() => expect(store.getState().checkout.step).toBe('status'));
-  });
+  it.each(['network error', 'proxy 502'])(
+    'keeps the same key after %s and prevents leaving before retry',
+    async (failure) => {
+      let attempts = 0;
+      const { store, user } = setup({
+        'POST /transactions': () => {
+          attempts += 1;
+          if (attempts === 1) {
+            if (failure === 'proxy 502')
+              return json({ message: 'Bad Gateway' }, 502);
+            throw new TypeError('network down');
+          }
+          return json(created, 201);
+        },
+      });
+      const key = store.getState().checkout.idempotencyKey;
+      await user.click(await payButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'could not confirm the result',
+      );
+      expect(store.getState().checkout.idempotencyKey).toBe(key);
+      expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(store.getState().checkout.step).toBe('summary');
+      await user.click(await payButton());
+      await waitFor(() =>
+        expect(store.getState().checkout.step).toBe('status'),
+      );
+    },
+  );
 
   it('goes back to the form with Back and with Escape', async () => {
     const { store, user } = setup();
@@ -250,10 +293,15 @@ describe('SummaryModal', () => {
 });
 
 describe('describePaymentError', () => {
-  it('only lets the customer retry as is when the server was unreachable', () => {
+  it('only lets the customer retry as is for an uncertain result', () => {
     expect(describePaymentError({ status: 'FETCH_ERROR' }).canRetry).toBe(true);
     expect(describePaymentError(undefined).canRetry).toBe(true);
-    for (const status of [400, 409, 502])
+    expect(describePaymentError({ status: 502 }).canRetry).toBe(true);
+    expect(
+      describePaymentError({ status: 502, data: { code: 'GATEWAY_REJECTED' } })
+        .canRetry,
+    ).toBe(false);
+    for (const status of [400, 409])
       expect(describePaymentError({ status }).canRetry).toBe(false);
   });
 });

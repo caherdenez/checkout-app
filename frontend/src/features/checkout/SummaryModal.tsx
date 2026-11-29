@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import {
   api,
   useGetProductQuery,
@@ -30,47 +31,62 @@ export default function SummaryModal({ secured }: Props) {
 
   const product = useGetProductQuery(productId!);
   const quote = useGetQuoteQuery({ productId: productId!, quantity });
-  const [createTransaction, { isLoading, error }] =
-    useCreateTransactionMutation();
-
-  const pay = async () => {
-    // The acceptance tokens expire: the ones from the form may be old by now, so ask for fresh ones
-    // right before paying. If that request fails, the ones the customer already accepted are used.
-    const request = dispatch(
-      api.endpoints.getPaymentTerms.initiate(undefined, { forceRefetch: true }),
-    );
-    const fresh = await request.unwrap().catch(() => null);
-    request.unsubscribe();
-    const result = await createTransaction({
-      idempotencyKey: idempotencyKey!,
-      productId: productId!,
-      quantity,
-      cardToken: secured.cardToken,
-      acceptanceToken: fresh?.terms.token ?? secured.acceptanceToken,
-      personalDataAuthToken:
-        fresh?.personalDataAuth.token ?? secured.personalDataAuthToken,
-      customer: secured.customer,
-      delivery: secured.delivery,
-    });
-    if (result.data) {
-      dispatch(
-        paymentCreated({
-          transactionId: result.data.id,
-          accessKey: result.data.accessKey,
-        }),
-      );
-      return;
-    }
-    // A refusal is final for this key; only an unreachable server leaves the attempt open.
-    if (!describePaymentError(result.error).canRetry)
-      dispatch(renewIdempotencyKey());
+  const [createTransaction, { error }] = useCreateTransactionMutation();
+  const submitting = useRef(false);
+  const [isSubmitting, setSubmitting] = useState(false);
+  const problem = error ? describePaymentError(error) : null;
+  const canGoBack = !isSubmitting && !problem?.canRetry;
+  const goBack = () => {
+    if (!submitting.current && canGoBack) dispatch(backToForm());
   };
 
-  const problem = error ? describePaymentError(error) : null;
+  const pay = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setSubmitting(true);
+    // The acceptance tokens expire: the ones from the form may be old by now, so ask for fresh ones
+    // right before paying. If that request fails, the ones the customer already accepted are used.
+    try {
+      const request = dispatch(
+        api.endpoints.getPaymentTerms.initiate(undefined, {
+          forceRefetch: true,
+        }),
+      );
+      const fresh = await request.unwrap().catch(() => null);
+      request.unsubscribe();
+      const result = await createTransaction({
+        idempotencyKey: idempotencyKey!,
+        productId: productId!,
+        quantity,
+        cardToken: secured.cardToken,
+        acceptanceToken: fresh?.terms.token ?? secured.acceptanceToken,
+        personalDataAuthToken:
+          fresh?.personalDataAuth.token ?? secured.personalDataAuthToken,
+        customer: secured.customer,
+        delivery: secured.delivery,
+      });
+      if (result.data) {
+        dispatch(
+          paymentCreated({
+            transactionId: result.data.id,
+            accessKey: result.data.accessKey,
+          }),
+        );
+        return;
+      }
+      // Only a known refusal is final for this key. An uncertain outcome keeps the attempt open.
+      if (!describePaymentError(result.error).canRetry)
+        dispatch(renewIdempotencyKey());
+    } finally {
+      submitting.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const amounts = quote.data;
 
   return (
-    <Modal title="Review your order" onClose={() => dispatch(backToForm())}>
+    <Modal title="Review your order" onClose={goBack}>
       <div className={styles.summary}>
         <p className={styles.product}>{product.data?.name ?? 'Loading…'}</p>
 
@@ -87,7 +103,8 @@ export default function SummaryModal({ secured }: Props) {
             <button
               type="button"
               className={styles.secondary}
-              onClick={() => dispatch(backToForm())}
+              onClick={goBack}
+              disabled={!canGoBack}
             >
               Go back
             </button>
@@ -135,8 +152,8 @@ export default function SummaryModal({ secured }: Props) {
           <button
             type="button"
             className={styles.secondary}
-            onClick={() => dispatch(backToForm())}
-            disabled={isLoading}
+            onClick={goBack}
+            disabled={!canGoBack}
           >
             Back
           </button>
@@ -144,9 +161,9 @@ export default function SummaryModal({ secured }: Props) {
             type="button"
             className={styles.primary}
             onClick={pay}
-            disabled={isLoading || !amounts || problem?.canRetry === false}
+            disabled={isSubmitting || !amounts || problem?.canRetry === false}
           >
-            {isLoading
+            {isSubmitting
               ? 'Processing…'
               : amounts
                 ? `Pay ${formatPesos(amounts.totalInPesos)}`

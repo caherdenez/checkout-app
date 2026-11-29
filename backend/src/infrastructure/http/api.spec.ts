@@ -222,6 +222,7 @@ describe('POST /transactions', () => {
     gateway.create = () => errAsync(DomainError.gateway('rejected (422)'));
     const res = await http.post('/transactions').send(body());
     expect(res.status).toBe(502);
+    expect(res.body.code).toBe('GATEWAY_REJECTED');
     expect(stock()).toBe(5);
   });
 

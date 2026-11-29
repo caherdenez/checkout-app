@@ -155,6 +155,20 @@ describe('CreateTransaction railway', () => {
     expect(stock()).toBe(3);
   });
 
+  it('replays an in-flight retry even when the first request reserved the last units', async () => {
+    const { useCase, gateway, world, stock } = setup();
+    world.products.get(PRODUCT)!.stock = 2;
+    const results = await Promise.all([
+      useCase.execute(command()),
+      useCase.execute(command()),
+    ]);
+    const [first, second] = results.map((result) => result._unsafeUnwrap());
+    expect(first.id).toBe(second.id);
+    expect([first.replayed, second.replayed]).toContain(true);
+    expect(gateway.calls).toEqual(['create']);
+    expect(stock()).toBe(0);
+  });
+
   it.each([
     ['another quantity', { quantity: 3 }],
     [

@@ -294,6 +294,7 @@ describe('checkout, end to end', () => {
       );
       expect(res.status).toBe(502);
       expect(res.body.message).toBe('Payment gateway error');
+      expect(res.body.code).toBe('GATEWAY_REJECTED');
       expect(await stockOf(STAND.id)).toBe(STAND.stock);
     });
 
