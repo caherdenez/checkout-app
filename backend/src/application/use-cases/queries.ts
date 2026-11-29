@@ -7,6 +7,7 @@ import type {
   PaymentGateway,
   ProductRepository,
   Res,
+  StaleReconciliationTrigger,
   TransactionRepository,
 } from '../ports';
 import type {
@@ -16,7 +17,6 @@ import type {
   Product,
   Transaction,
 } from '../../domain/entities';
-import type { ResolveStalePending } from './resolve-stale-pending';
 
 /** Query use cases: thin on purpose, they only depend on a port. */
 /**
@@ -24,12 +24,10 @@ import type { ResolveStalePending } from './resolve-stale-pending';
  * reads first kick off the reconciliation of stale PENDING ones. It runs in the background: a read
  * only reads, and never waits for the payment gateway.
  */
-type StaleResolver = Pick<ResolveStalePending, 'trigger'>;
-
 export class GetProducts {
   constructor(
     private readonly products: ProductRepository,
-    private readonly resolveStale: StaleResolver,
+    private readonly resolveStale: StaleReconciliationTrigger,
   ) {}
   execute(): Res<Product[]> {
     this.resolveStale.trigger();
@@ -40,7 +38,7 @@ export class GetProducts {
 export class GetProduct {
   constructor(
     private readonly products: ProductRepository,
-    private readonly resolveStale: StaleResolver,
+    private readonly resolveStale: StaleReconciliationTrigger,
   ) {}
   execute(id: string): Res<Product> {
     this.resolveStale.trigger();
