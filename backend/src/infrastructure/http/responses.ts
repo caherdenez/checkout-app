@@ -47,6 +47,17 @@ export class CreatedTransactionResponse extends TransactionResponse {
   accessKey!: string;
 }
 
+export class QuoteResponse {
+  @ApiProperty() productId!: string;
+  @ApiProperty() quantity!: number;
+  @ApiProperty({ description: 'Whole COP pesos' }) unitPriceInPesos!: number;
+  @ApiProperty() subtotalInPesos!: number;
+  @ApiProperty({ description: 'Base fee, always charged' })
+  baseFeeInPesos!: number;
+  @ApiProperty() deliveryFeeInPesos!: number;
+  @ApiProperty() totalInPesos!: number;
+}
+
 export class CustomerResponse {
   @ApiProperty() id!: string;
   @ApiProperty() email!: string;

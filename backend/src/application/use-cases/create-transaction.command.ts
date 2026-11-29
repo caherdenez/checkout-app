@@ -18,12 +18,13 @@ export interface CreateTransactionCommand {
 
 export const MAX_QUANTITY = 10;
 const TOKEN_MAX = 2000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?\d{7,15}$/;
 const LOOKS_LIKE_CARD_NUMBER = /^[\d\s-]{12,23}$/;
 
-type Check<T> = Result<T, DomainError>;
+export type Check<T> = Result<T, DomainError>;
 const invalid = (message: string) => err(DomainError.validation(message));
 
 const text = (value: unknown, field: string, max = 200): Check<string> => {
@@ -33,7 +34,7 @@ const text = (value: unknown, field: string, max = 200): Check<string> => {
     : invalid(`${field} is required`);
 };
 
-const matching = (
+export const matching = (
   value: unknown,
   field: string,
   pattern: RegExp,
@@ -44,7 +45,7 @@ const matching = (
     pattern.test(v) ? ok(v) : invalid(message),
   );
 
-const quantity = (value: number): Check<number> =>
+export const quantity = (value: number): Check<number> =>
   Number.isInteger(value) && value >= 1 && value <= MAX_QUANTITY
     ? ok(value)
     : invalid(`quantity must be an integer between 1 and ${MAX_QUANTITY}`);

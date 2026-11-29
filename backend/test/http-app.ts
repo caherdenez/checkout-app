@@ -8,6 +8,7 @@ import {
   GetProduct,
   GetProducts,
 } from '../src/application/use-cases/queries';
+import { QuoteTransaction } from '../src/application/use-cases/quote-transaction';
 import { ResolveStalePending } from '../src/application/use-cases/resolve-stale-pending';
 import { SyncTransactionStatus } from '../src/application/use-cases/sync-transaction-status';
 import { AccessKeyGuard } from '../src/infrastructure/http/access-key.guard';
@@ -74,6 +75,10 @@ export async function createHttpApp(): Promise<{
       },
       { provide: GetPaymentTerms, useValue: new GetPaymentTerms(gateway) },
       { provide: SyncTransactionStatus, useValue: sync },
+      {
+        provide: QuoteTransaction,
+        useValue: new QuoteTransaction(products, fees),
+      },
       {
         provide: CreateTransaction,
         useValue: new CreateTransaction(

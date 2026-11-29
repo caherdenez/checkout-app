@@ -8,6 +8,7 @@ import { DeliveriesController } from './controllers/deliveries.controller';
 import { HealthController } from './controllers/health.controller';
 import { PaymentController } from './controllers/payment.controller';
 import { ProductsController } from './controllers/products.controller';
+import { QuoteController } from './controllers/quote.controller';
 import { ReadyController } from './controllers/ready.controller';
 import { TransactionsController } from './controllers/transactions.controller';
 
@@ -16,6 +17,7 @@ export const HTTP_CONTROLLERS = [
   HealthController,
   ReadyController,
   ProductsController,
+  QuoteController,
   PaymentController,
   TransactionsController,
   CustomersController,

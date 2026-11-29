@@ -13,6 +13,7 @@ import {
   type TransactionRepository,
 } from './application/ports';
 import { CreateTransaction } from './application/use-cases/create-transaction';
+import { QuoteTransaction } from './application/use-cases/quote-transaction';
 import { ResolveStalePending } from './application/use-cases/resolve-stale-pending';
 import { SyncTransactionStatus } from './application/use-cases/sync-transaction-status';
 import {
@@ -25,7 +26,7 @@ import {
 import { PaymentModule } from './infrastructure/payment/payment.module';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 
-// Fees in whole COP pesos, configurable per environment.
+// Fees in whole COP pesos, configurable per environment. One source for the quote and the payment.
 const fee = (config: ConfigService, key: string, fallback: number) => {
   const value = Number(config.get(key) ?? fallback);
   if (!Number.isInteger(value) || value < 0) {
@@ -90,6 +91,15 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
         new GetCustomer(c, t),
     },
     {
+      provide: QuoteTransaction,
+      inject: [PRODUCT_REPOSITORY, ConfigService],
+      useFactory: (products: ProductRepository, config: ConfigService) =>
+        new QuoteTransaction(products, {
+          baseFeeInPesos: fee(config, 'BASE_FEE_IN_PESOS', 3_000),
+          deliveryFeeInPesos: fee(config, 'DELIVERY_FEE_IN_PESOS', 8_000),
+        }),
+    },
+    {
       provide: GetPaymentTerms,
       inject: [PAYMENT_GATEWAY],
       useFactory: (g: PaymentGateway) => new GetPaymentTerms(g),
@@ -102,6 +112,7 @@ const fee = (config: ConfigService, key: string, fallback: number) => {
   ],
   exports: [
     CreateTransaction,
+    QuoteTransaction,
     SyncTransactionStatus,
     GetPaymentTerms,
     GetProducts,

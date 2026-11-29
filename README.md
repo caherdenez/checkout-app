@@ -191,6 +191,7 @@ Interactive documentation (Swagger UI) at `/docs`, OpenAPI document at `/docs-js
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/products`, `/products/:id` | Catalog with the stock available now |
+| GET | `/quote?productId=&quantity=` | What a purchase would cost (product, base fee, delivery fee, total): the exact amounts the payment will use. Read only |
 | GET | `/payment/terms` | The two contracts to accept before paying (token + link each) |
 | POST | `/transactions` | Reserves stock and starts the payment. Idempotent by `idempotencyKey` (201 when created, 200 when a retry returns the existing purchase); returns the `accessKey` |
 | GET | `/transactions/:id` | Current status; while PENDING it asks the gateway and updates the transaction. Needs `x-access-key` |
