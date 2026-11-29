@@ -17,6 +17,11 @@ export type { GatewayTransaction };
 
 export type Res<T> = ResultAsync<T, DomainError>;
 
+/** Request a best-effort background reconciliation without blocking a catalog read. */
+export interface StaleReconciliationTrigger {
+  trigger(): void;
+}
+
 export interface ProductRepository {
   findAll(): Res<Product[]>;
   findById(id: string): Res<Product>;
