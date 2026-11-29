@@ -37,6 +37,9 @@ services:
         # public values only; set them in your shell or a root .env file
         VITE_PAYMENT_API_URL: ${VITE_PAYMENT_API_URL:-}
         VITE_PAYMENT_PUBLIC_KEY: ${VITE_PAYMENT_PUBLIC_KEY:-}
+    environment:
+      # The local API is plain http: allow it here only; the deployed site allows HTTPS only.
+      CSP_CONNECT_SRC: "'self' https: http://localhost:3000"
     ports:
       - '8080:8080'
 volumes:
