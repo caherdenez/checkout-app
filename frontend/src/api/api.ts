@@ -1,5 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
-import { config } from '../config'
+import { config } from '../appConfig'
 import type {
   CreatedTransaction,
   CreateTransactionBody,

@@ -1,0 +1,50 @@
+.page {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--space);
+}
+
+.title {
+  margin: 0 0 var(--space);
+  font-size: 1.5rem;
+}
+
+.message {
+  padding: 24px var(--space);
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.retry {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* One column on a phone; more only when there is room. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 600px) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 900px) {
+  .grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
