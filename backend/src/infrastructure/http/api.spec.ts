@@ -55,6 +55,20 @@ describe('GET /health', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });
   });
+
+  it('the bare host points to the docs instead of a 404, with the strict API headers', async () => {
+    const res = await http.get('/');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      name: 'Checkout API',
+      docs: '/docs',
+      health: '/health',
+    });
+    // Helmet's strict policy, not the relaxed one Swagger UI needs (no inline scripts).
+    expect(res.headers['content-security-policy']).toContain(
+      "script-src 'self';",
+    );
+  });
 });
 
 describe('GET /ready', () => {

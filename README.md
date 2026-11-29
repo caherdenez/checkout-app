@@ -290,7 +290,7 @@ temporarily, the client offers a status check rather than asking for the card ag
 
 | Suite | What | Command |
 |---|---|---|
-| Unit and integration | 284 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| Unit and integration | 285 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
 | Frontend | 176 tests (Jest + Testing Library + jsdom): card validation, contract preview, store and persistence, API client, screens, and checkout with reload against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
