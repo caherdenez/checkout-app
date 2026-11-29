@@ -306,6 +306,21 @@ request, and a desktop (1440 × 900) decline with stock unchanged. Both used sim
 the real backend and PostgreSQL were verified separately by the API end-to-end suite. These results
 do not replace a smoke test of the deployed app against the gateway sandbox.
 
+**Sandbox smoke test.** `scripts/sandbox-smoke.mjs` runs the whole payment against a running API and
+the real gateway sandbox, with the gateway's published test cards (`4242…` approved, `4111…` declined):
+terms, card token (public key, browser-side call), `POST /transactions`, `POST /transactions/:id/sync`
+until final, delivery and stock. It needs Node 22 and only public values (`PAYMENT_API_URL`,
+`PAYMENT_PUBLIC_KEY`, or `frontend/.env.local`), and refuses to run outside the sandbox.
+
+```bash
+node scripts/sandbox-smoke.mjs                               # deployed API
+API_URL=http://localhost:3000 node scripts/sandbox-smoke.mjs  # local API
+```
+
+Exit code 0 means every check passed, 1 a failure, and 3 that the shared sandbox left a payment
+`PENDING` (the app keeps its stock reserved and resolves it later; run it again). Each run buys one
+unit, of the product with the most stock.
+
 Also in CI on every pull request: lint, type check (including tests), build, and the frontend tests, lint and build.
 The tests need PostgreSQL (`DATABASE_URL`); they create and migrate a separate `<database>_test` database.
 
