@@ -12,6 +12,7 @@ import {
   backToForm,
   paymentCreated,
   renewIdempotencyKey,
+  resetCheckout,
 } from './checkoutSlice';
 import type { FormResult } from './CheckoutModal';
 import { describePaymentError } from './paymentError';
@@ -146,6 +147,16 @@ export default function SummaryModal({ secured }: Props) {
           <p role="alert" className={styles.error}>
             {problem.message}
           </p>
+        )}
+        {/* An uncertain result blocks Back (same attempt, same key), but the customer can always leave. */}
+        {problem?.canRetry && !isSubmitting && (
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => dispatch(resetCheckout())}
+          >
+            Back to the store
+          </button>
         )}
 
         <div className={styles.actions}>

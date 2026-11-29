@@ -195,6 +195,9 @@ describe('recovering the checkout after a reload', () => {
     );
     expect(store.getState().checkout.step).toBe('summary');
     expect(screen.queryByLabelText('Card number')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Back to the store' }),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(
       await screen.findByRole('heading', { name: /Processing your payment/ }),
@@ -203,6 +206,19 @@ describe('recovering the checkout after a reload', () => {
     expect(
       attempts.map((call) => call.headers.get('x-idempotency-key')),
     ).toEqual(Array(2).fill(store.getState().checkout.idempotencyKey));
+  });
+
+  it('when recovery keeps failing, the customer can leave for the store', async () => {
+    routes(() => json({ message: 'Unavailable' }, 503));
+    const { store } = await reload((s) => {
+      s.dispatch(startCheckout(product().id, 2));
+      s.dispatch(saveForm({ customer, delivery }));
+    });
+    await screen.findByRole('alert');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to the store' }),
+    );
+    expect(store.getState().checkout.step).toBe('product');
   });
 
   it('keeps the same idempotency key, so a retry after a reload still cannot charge twice', async () => {

@@ -254,6 +254,16 @@ describe('SummaryModal', () => {
     },
   );
 
+  it('after an uncertain result the customer can still leave for the store', async () => {
+    const { store, user } = setup({
+      'POST /transactions': () => json({ message: 'Bad Gateway' }, 502),
+    });
+    await user.click(await payButton());
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Back to the store' }));
+    expect(store.getState().checkout.step).toBe('product');
+  });
+
   it('goes back to the form with Back and with Escape', async () => {
     const { store, user } = setup();
     await user.click(await screen.findByRole('button', { name: 'Back' }));

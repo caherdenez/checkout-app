@@ -73,6 +73,10 @@ export default function CheckoutFlow() {
             <button type="button" onClick={() => recovery.refetch()}>
               Check again
             </button>
+            {/* Never a dead end: leaving forgets this attempt, so say the payment may exist. */}
+            <button type="button" onClick={() => dispatch(resetCheckout())}>
+              Back to the store
+            </button>
           </>
         ) : (
           <p role="status">Looking for your order…</p>
