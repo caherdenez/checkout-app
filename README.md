@@ -240,7 +240,10 @@ cases over in-memory adapters (`backend/test/http-app.ts`): no database, no netw
 
 1. The browser tokenizes the card with the gateway's public key. **The card number and CVC never reach this API.**
 2. The browser reads `GET /payment/terms` and shows the two contracts; the customer accepts both.
-   The gateway requires both acceptances; their tokens expire, so they are never cached.
+   Each document opens in the checkout if its server allows the browser to fetch the PDF. Otherwise
+   (the sandbox's document host sends no CORS headers), the customer opens it in a new tab or copies
+   the official link; the checkout and its data stay as they were. The gateway requires both
+   acceptances; their tokens expire, so they are never cached.
 3. `POST /transactions` with the card token, the two acceptance tokens, the customer, the delivery and a
    fresh `idempotencyKey` (a UUID generated once per checkout attempt). The stock is reserved and the
    payment starts. The response carries the `accessKey`.
@@ -284,7 +287,7 @@ temporarily, the client offers a status check rather than asking for the card ag
 | Suite | What | Command |
 |---|---|---|
 | Unit and integration | 277 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
-| Frontend | 166 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
+| Frontend | 176 tests (Jest + Testing Library + jsdom): card validation, contract preview, store and persistence, API client, screens, and checkout with reload against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
 Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
@@ -292,7 +295,7 @@ Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/car
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
 | Backend | 100% | 94.13% | 100% | 100% |
-| Frontend | 98.07% | 99.21% | 98.01% | 99.23% |
+| Frontend | 97.60% | 98.64% | 96.55% | 98.91% |
 
 Latest QA (2026-11-29): Chrome passed a mobile (375 × 667) approval with a reload during the payment
 request, and a desktop (1440 × 900) decline with stock unchanged. Both used simulated HTTP responses;

@@ -151,18 +151,115 @@ describe('CheckoutModal', () => {
     },
   );
 
-  it('needs both contract acceptances, with a link to read each one', async () => {
+  it('opens both contracts in the checkout, with a copyable link if the PDF cannot load', async () => {
+    const { user, onDone, onCancel, api } = renderModal();
+    await type(user, 'Email', 'ana@example.com');
+    const readTerms = await screen.findByRole('button', {
+      name: 'Read terms and conditions',
+    });
+    const readData = screen.getByRole('button', {
+      name: 'Read personal data authorization',
+    });
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(api.calls.some((call) => call.url === terms.terms.permalink)).toBe(
+      false,
+    );
+    await user.click(readTerms);
+
+    const panel = screen.getByRole('region', { name: 'Terms and conditions' });
+    expect(
+      await within(panel).findByText(/couldn’t show the PDF/),
+    ).toBeInTheDocument();
+    const open = within(panel).getByRole('link', { name: 'Open the PDF' });
+    expect(open).toHaveAttribute('href', terms.terms.permalink);
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+    const link = within(panel).getByLabelText('Official document link');
+    expect(link).toHaveValue(terms.terms.permalink);
+    expect(link).toHaveAttribute('readonly');
+    const copy = jest
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockResolvedValue();
+    await user.click(within(panel).getByRole('button', { name: 'Copy link' }));
+    expect(copy).toHaveBeenCalledWith(terms.terms.permalink);
+    expect(await within(panel).findByText('Link copied.')).toBeInTheDocument();
+    copy.mockRestore();
+    await user.click(
+      screen.getByRole('button', { name: 'Hide terms and conditions' }),
+    );
+    expect(panel).not.toBeVisible();
+
+    await user.click(readData);
+    const dataPanel = screen.getByRole('region', {
+      name: 'Personal data authorization',
+    });
+    expect(
+      within(dataPanel).getByLabelText('Official document link'),
+    ).toHaveValue(terms.personalDataAuth.permalink);
+    expect(screen.getByLabelText('Email')).toHaveValue('ana@example.com');
+    expect(
+      screen.getByRole('checkbox', { name: /terms and conditions/ }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /personal data/ }),
+    ).not.toBeChecked();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('shows a PDF from a local blob URL and releases it when closed', async () => {
+    const create = jest
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:local-contract');
+    const revoke = jest
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined);
+    try {
+      const { user } = renderModal({
+        'GET /a': () => new Response('%PDF-1.7'),
+      });
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Read terms and conditions',
+        }),
+      );
+      expect(
+        await screen.findByTitle('Terms and conditions PDF'),
+      ).toHaveAttribute('src', 'blob:local-contract');
+      await user.click(
+        screen.getByRole('button', { name: 'Hide terms and conditions' }),
+      );
+      expect(
+        screen.queryByTitle('Terms and conditions PDF'),
+      ).not.toBeInTheDocument();
+      expect(revoke).toHaveBeenCalledWith('blob:local-contract');
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+    }
+  });
+
+  it('does not proceed when an official link is invalid', async () => {
+    const { user, api } = renderModal({
+      'GET /payment/terms': {
+        ...terms,
+        terms: { ...terms.terms, permalink: 'javascript:void(0)' },
+      },
+    });
+    await user.click(
+      await screen.findByRole('button', { name: 'Read terms and conditions' }),
+    );
+    expect(
+      screen.getByText('The official document link is unavailable.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(api.calls).toHaveLength(1);
+  });
+
+  it('still needs both contract acceptances', async () => {
     const { user, onDone } = renderModal();
     await fillEverything(user);
-    const termsLink = await screen.findByRole('link', {
-      name: 'terms and conditions',
-    });
-    expect(termsLink).toHaveAttribute('href', 'https://terms.test/a');
-    expect(termsLink).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByRole('link', { name: 'personal data' })).toHaveAttribute(
-      'href',
-      'https://terms.test/b',
-    );
+    await screen.findByRole('button', { name: 'Read terms and conditions' });
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onDone).not.toHaveBeenCalled();
     expect(
