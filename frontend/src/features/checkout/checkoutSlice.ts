@@ -54,6 +54,16 @@ const checkoutSlice = createSlice({
         payload: { productId, quantity, idempotencyKey: crypto.randomUUID() },
       }),
     },
+    /**
+     * After a payment the gateway definitively refused, the same key would only return that failed
+     * purchase: a new attempt needs a new key. (A network error keeps the key: retrying is then safe.)
+     */
+    renewIdempotencyKey: {
+      reducer: (state, action: PayloadAction<string>) => {
+        state.idempotencyKey = action.payload
+      },
+      prepare: () => ({ payload: crypto.randomUUID() }),
+    },
     saveForm: (state, action: PayloadAction<{ customer: Customer; delivery: Delivery }>) => {
       state.customer = action.payload.customer
       state.delivery = action.payload.delivery
@@ -72,5 +82,6 @@ const checkoutSlice = createSlice({
   },
 })
 
-export const { startCheckout, saveForm, backToForm, paymentCreated, resetCheckout } = checkoutSlice.actions
+export const { startCheckout, renewIdempotencyKey, saveForm, backToForm, paymentCreated, resetCheckout } =
+  checkoutSlice.actions
 export default checkoutSlice.reducer

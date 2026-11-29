@@ -1,0 +1,110 @@
+import { useGetProductQuery, useGetQuoteQuery, useCreateTransactionMutation } from '../../api/api'
+import { useAppDispatch, useAppSelector } from '../../app/hooks'
+import Modal from '../../components/Modal'
+import { formatPesos } from '../../lib/format'
+import { backToForm, paymentCreated, renewIdempotencyKey } from './checkoutSlice'
+import type { FormResult } from './CheckoutModal'
+import { describePaymentError } from './paymentError'
+import styles from './SummaryModal.module.css'
+
+const BRAND_NAME = { visa: 'Visa', mastercard: 'Mastercard' } as const
+
+interface Props {
+  secured: FormResult
+}
+
+/** Step 3: the summary, in a sheet over the backdrop, with the button that actually pays. */
+export default function SummaryModal({ secured }: Props) {
+  const dispatch = useAppDispatch()
+  const checkout = useAppSelector((state) => state.checkout)
+  const { productId, quantity, idempotencyKey } = checkout
+
+  const product = useGetProductQuery(productId!)
+  const quote = useGetQuoteQuery({ productId: productId!, quantity })
+  const [createTransaction, { isLoading, error }] = useCreateTransactionMutation()
+
+  const pay = async () => {
+    const result = await createTransaction({
+      idempotencyKey: idempotencyKey!,
+      productId: productId!,
+      quantity,
+      cardToken: secured.cardToken,
+      acceptanceToken: secured.acceptanceToken,
+      personalDataAuthToken: secured.personalDataAuthToken,
+      customer: secured.customer,
+      delivery: secured.delivery,
+    })
+    if (result.data) {
+      dispatch(paymentCreated({ transactionId: result.data.id, accessKey: result.data.accessKey }))
+      return
+    }
+    // A refusal is final for this key; only an unreachable server leaves the attempt open.
+    if (!describePaymentError(result.error).canRetry) dispatch(renewIdempotencyKey())
+  }
+
+  const problem = error ? describePaymentError(error) : null
+  const amounts = quote.data
+
+  return (
+    <Modal title="Review your order" onClose={() => dispatch(backToForm())}>
+      <div className={styles.summary}>
+        <p className={styles.product}>{product.data?.name ?? 'Loading…'}</p>
+
+        {quote.isLoading && <p role="status">Calculating the total…</p>}
+        {quote.isError && (
+          <div role="alert" className={styles.error}>
+            <p>{quote.error && 'status' in quote.error && quote.error.status === 409 ? 'There are not enough units available.' : 'We could not calculate the total.'}</p>
+            <button type="button" className={styles.secondary} onClick={() => dispatch(backToForm())}>
+              Go back
+            </button>
+          </div>
+        )}
+
+        {amounts && (
+          <dl className={styles.amounts}>
+            <div>
+              <dt>
+                Product ({amounts.quantity} × {formatPesos(amounts.unitPriceInPesos)})
+              </dt>
+              <dd>{formatPesos(amounts.subtotalInPesos)}</dd>
+            </div>
+            <div>
+              <dt>Base fee</dt>
+              <dd>{formatPesos(amounts.baseFeeInPesos)}</dd>
+            </div>
+            <div>
+              <dt>Delivery</dt>
+              <dd>{formatPesos(amounts.deliveryFeeInPesos)}</dd>
+            </div>
+            <div className={styles.total}>
+              <dt>Total</dt>
+              <dd>{formatPesos(amounts.totalInPesos)}</dd>
+            </div>
+          </dl>
+        )}
+
+        <p className={styles.detail}>
+          Card: {BRAND_NAME[secured.brand]} ending in {secured.last4}
+        </p>
+        <p className={styles.detail}>
+          Delivery to: {secured.delivery.address}, {secured.delivery.city}
+        </p>
+
+        {problem && (
+          <p role="alert" className={styles.error}>
+            {problem.message}
+          </p>
+        )}
+
+        <div className={styles.actions}>
+          <button type="button" className={styles.secondary} onClick={() => dispatch(backToForm())} disabled={isLoading}>
+            Back
+          </button>
+          <button type="button" className={styles.primary} onClick={pay} disabled={isLoading || !amounts}>
+            {isLoading ? 'Processing…' : amounts ? `Pay ${formatPesos(amounts.totalInPesos)}` : 'Pay'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
