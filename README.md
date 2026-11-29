@@ -62,6 +62,7 @@ Environment variables of the backend (`backend/.env.example` lists the names, ne
 | `PAYMENT_INTEGRITY_SECRET` | yes | Signs each payment request. Backend only |
 | `PAYMENT_EVENTS_SECRET` | no | Reserved for events (webhooks are not used) |
 | `PAYMENT_TIMEOUT_MS` | no | Gateway call timeout, 1000 to 60000 (default 10000) |
+| `LOG_LEVEL` | no | Pino level. Unset or blank uses `debug` in development and `info` in production |
 | `ACCESS_KEY_SECRET` | yes | Signs the per-checkout access keys, at least 32 characters (`openssl rand -base64 48`) |
 | `CORS_ORIGIN` | no | The one browser origin allowed to call the API (none if unset) |
 | `TRUST_PROXY` | no | Set behind a proxy or load balancer: number of hops, or `true` |
@@ -248,8 +249,11 @@ cases over in-memory adapters (`backend/test/http-app.ts`): no database, no netw
    webhooks: the sandbox account is shared.
 5. The browser goes back to the product page, whose stock is already up to date.
 
-If an acceptance token has expired the gateway rejects the payment: the transaction ends in `ERROR`,
-the stock is released and the client starts a new attempt with a new idempotency key.
+If the gateway definitively rejects the request (for example, an expired acceptance token), the
+transaction ends in `ERROR`, the stock is released, and the API returns `502` with
+`code: GATEWAY_REJECTED`. A network failure or a proxy `502` without this code does not establish
+whether a charge occurred: the client keeps the same idempotency key. On reload, if recovery fails
+temporarily, the client offers a status check rather than asking for the card again.
 
 ## Security
 
@@ -265,6 +269,8 @@ the stock is released and the client starts a new attempt with a new idempotency
 - **Errors:** `DomainError` is mapped to HTTP in one place with fixed messages. A global filter turns
   anything unexpected into a generic 500 and neither logs nor returns the raw exception. Gateway error
   messages never include keys, URLs or response bodies.
+- **Logs:** colored in development and JSON in production. HTTP 4xx are warnings and 5xx are errors.
+  Checkout result logs include the internal transaction ID and status, not card tokens or checkout keys.
 - **Headers and abuse:** Helmet (HSTS, CSP, nosniff, no `X-Powered-By`), `Cache-Control: no-store`, CORS
   limited to `CORS_ORIGIN`, and a per-IP rate limit. Behind a proxy set `TRUST_PROXY`, otherwise every
   user shares the proxy's bucket.
@@ -277,20 +283,21 @@ the stock is released and the client starts a new attempt with a new idempotency
 
 | Suite | What | Command |
 |---|---|---|
-| Unit and integration | 269 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
-| Frontend | 161 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
+| Unit and integration | 277 tests: domain, use cases over in-memory fakes, HTTP over in-memory adapters, repositories on real PostgreSQL, the gateway adapter over HTTP (nock) | `npm run test:cov` |
+| Frontend | 164 tests (Jest + Testing Library + jsdom): the card validation, the store and its persistence, the API client, every screen, the reload scenarios and the whole flow against a mocked API | `cd frontend && npm run test:cov` |
 | End to end | 13 tests: the whole app (`AppModule`) on real PostgreSQL, the gateway answered over HTTP: catalog, terms, create, retry, approve, decline, out of stock, gateway rejection, access control | `npm run test:e2e` |
 
 Coverage (Jest, enforced at 80% in each project and in CI; `frontend/src/lib/card.ts`, the card validation, at 100%):
 
 | | Statements | Branches | Functions | Lines |
 |---|---|---|---|---|
-| Backend | 100% | 94.11% | 100% | 100% |
-| Frontend | 98.43% | 99.56% | 98.98% | 99.46% |
+| Backend | 100% | 94.13% | 100% | 100% |
+| Frontend | 98.06% | 99.21% | 97.97% | 99.23% |
 
-The whole payment flow was also run by hand in a browser (375 px viewport) against the real backend,
-the database and the gateway sandbox: an approved payment (stock down, delivery confirmed), a declined
-one (stock returned) and a reload in the middle of the flow.
+Latest QA (2026-11-29): Chrome passed a mobile (375 × 667) approval with a reload during the payment
+request, and a desktop (1440 × 900) decline with stock unchanged. Both used simulated HTTP responses;
+the real backend and PostgreSQL were verified separately by the API end-to-end suite. These results
+do not replace a smoke test of the deployed app against the gateway sandbox.
 
 Also in CI on every pull request: lint, type check (including tests), build, and the frontend tests, lint and build.
 The tests need PostgreSQL (`DATABASE_URL`); they create and migrate a separate `<database>_test` database.
@@ -314,9 +321,19 @@ The three `VITE_*` values are public and compiled in. Point `CORS_ORIGIN` of the
 `render.yaml` is a ready Render Blueprint for the three pieces (API, frontend, PostgreSQL): create the
 account, choose New > Blueprint on this repository and fill in the variables it asks for (the
 secrets are not in the repository). It has not been run yet, so check it on the first deploy.
+Use the exact HTTPS frontend origin for `CORS_ORIGIN` and the HTTPS API base URL for `VITE_API_URL`.
+The frontend values are build arguments: redeploy the frontend if they change.
 
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
+
+### Release checklist
+
+- [ ] Merge the reviewed changes after GitHub CI passes; deploy the same commit.
+- [ ] Verify the deployed API returns `200` on `/ready` and `/docs` opens without sign-in.
+- [ ] From the deployed frontend, run one approved and one declined test **in sandbox only**. Check
+  delivery confirmation, stock after returning to the store, and order recovery after a reload.
+- [ ] Check a second browser and add the public frontend, API and Swagger URLs at the top of this README.
 
 ## Decisions and limitations
 
@@ -327,8 +344,9 @@ The backend image was built and run for real against an empty database: it migra
   may still be charged. The cost is that such a payment would hold its units until resolved.
 - **Stale reservations are reconciled lazily, in the background.** Product reads kick off
   `ResolveStalePending` (at most once a minute, never waiting on it); there is no scheduler.
-- **No browser end-to-end suite yet.** The UI is tested in jsdom and the API end to end on real PostgreSQL; a small Playwright smoke (phone and desktop viewports) is the next addition.
+- **No automated browser suite in CI yet.** The UI is tested in jsdom, the API end to end on real PostgreSQL,
+  and the built UI was smoke-tested in Chrome with simulated endpoints.
 - **No webhooks**; the browser polls. The sandbox account is shared between candidates.
 - **The rate limiter keeps its counters in memory**, so the limit is per instance. Use a shared store
   before running several instances.
-- **Idempotency key reuse** with a different product, quantity or customer is refused with 409.
+- **Idempotency key reuse** with a different product, quantity, customer or delivery is refused with 409.
