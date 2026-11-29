@@ -8,11 +8,13 @@ delivery modal, payment summary, final status, back to the product with the stoc
 
 | | URL |
 |---|---|
-| API (Swagger UI at `/docs`) | _not deployed yet_ |
-| Frontend | _not deployed yet_ |
+| Frontend | https://checkout-web-linf.onrender.com |
+| API | https://checkout-api-linf.onrender.com |
+| Swagger UI | https://checkout-api-linf.onrender.com/docs |
 
-> The deployed URLs will be added here once the deployment is done. Everything below describes what
-> is already in the repository and verified.
+Deployed on Render (API and frontend, `render.yaml`) with PostgreSQL on Neon, against the gateway
+**sandbox**. On the free plan the API sleeps after 15 minutes without traffic: the first request
+after that takes about a minute while it starts again.
 
 ## Contents
 
@@ -338,11 +340,12 @@ The backend image was built and run for real against an empty database: it migra
 
 ### Release checklist
 
-- [ ] Merge the reviewed changes after GitHub CI passes; deploy the same commit.
-- [ ] Verify the deployed API returns `200` on `/ready` and `/docs` opens without sign-in.
+- [x] Merge the reviewed changes after GitHub CI passes; deploy the same commit.
+- [x] Verify the deployed API returns `200` on `/ready` and `/docs` opens without sign-in.
 - [ ] From the deployed frontend, run one approved and one declined test **in sandbox only**. Check
   delivery confirmation, stock after returning to the store, and order recovery after a reload.
-- [ ] Check a second browser and add the public frontend, API and Swagger URLs at the top of this README.
+- [x] Add the public frontend, API and Swagger URLs at the top of this README.
+- [ ] Check a second browser.
 
 ## Decisions and limitations
 
