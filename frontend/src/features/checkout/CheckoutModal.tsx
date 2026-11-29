@@ -18,6 +18,8 @@ import {
 } from '../../lib/card';
 import { TokenizationError, tokenizeCard } from '../../lib/tokenize';
 import { required, validateEmail, validatePhone } from '../../lib/validation';
+import ContractDisclosure from './ContractDisclosure';
+import { contractUrl } from './contractPdf';
 import styles from './CheckoutModal.module.css';
 
 /** What step 3 needs. The card itself is already gone: only its token, brand and last digits remain. */
@@ -61,6 +63,10 @@ const ORDER = [
 export default function CheckoutModal({ onDone, onCancel }: Props) {
   const saved = useAppSelector((state) => state.checkout);
   const terms = useGetPaymentTermsQuery();
+  const linksAvailable =
+    terms.data &&
+    contractUrl(terms.data.terms.permalink) &&
+    contractUrl(terms.data.personalDataAuth.permalink);
 
   const [number, setNumber] = useState('');
   const [holder, setHolder] = useState('');
@@ -115,7 +121,7 @@ export default function CheckoutModal({ onDone, onCancel }: Props) {
         ?.focus();
       return;
     }
-    if (!terms.data || !brand) return;
+    if (!terms.data || !linksAvailable || !brand) return;
 
     setSubmitting(true);
     try {
@@ -279,7 +285,7 @@ export default function CheckoutModal({ onDone, onCancel }: Props) {
         <fieldset className={styles.group}>
           <legend className={styles.legend}>Terms</legend>
           {terms.isLoading && <p role="status">Loading the terms…</p>}
-          {terms.isError && (
+          {(terms.isError || (terms.data && !linksAvailable)) && (
             <div role="alert" className={styles.error}>
               <p>We could not load the terms.</p>
               <button
@@ -300,17 +306,12 @@ export default function CheckoutModal({ onDone, onCancel }: Props) {
                   checked={acceptedTerms}
                   onChange={(e) => setAcceptedTerms(e.target.checked)}
                 />
-                <span>
-                  I accept the{' '}
-                  <a
-                    href={terms.data.terms.permalink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    terms and conditions
-                  </a>
-                </span>
+                <span>I have read and accept the terms and conditions</span>
               </label>
+              <ContractDisclosure
+                title="Terms and conditions"
+                permalink={terms.data.terms.permalink}
+              />
               {errors.terms && <p className={styles.error}>{errors.terms}</p>}
               <label className={styles.check}>
                 <input
@@ -320,16 +321,13 @@ export default function CheckoutModal({ onDone, onCancel }: Props) {
                   onChange={(e) => setAcceptedPersonalData(e.target.checked)}
                 />
                 <span>
-                  I authorize the processing of my{' '}
-                  <a
-                    href={terms.data.personalDataAuth.permalink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    personal data
-                  </a>
+                  I have read and authorize the processing of my personal data
                 </span>
               </label>
+              <ContractDisclosure
+                title="Personal data authorization"
+                permalink={terms.data.personalDataAuth.permalink}
+              />
               {errors.personalData && (
                 <p className={styles.error}>{errors.personalData}</p>
               )}
@@ -355,7 +353,7 @@ export default function CheckoutModal({ onDone, onCancel }: Props) {
           <button
             type="submit"
             className={styles.primary}
-            disabled={submitting || !terms.data}
+            disabled={submitting || !linksAvailable}
           >
             {submitting ? 'Securing your card…' : 'Continue'}
           </button>
