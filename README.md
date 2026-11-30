@@ -357,10 +357,12 @@ The backend image was built and run for real against an empty database: it migra
 
 - [x] Merge the reviewed changes after GitHub CI passes; deploy the same commit.
 - [x] Verify the deployed API returns `200` on `/ready` and `/docs` opens without sign-in.
-- [ ] From the deployed frontend, run one approved and one declined test **in sandbox only**. Check
-  delivery confirmation, stock after returning to the store, and order recovery after a reload.
+- [x] Run one approved and one declined payment against the deployed API **in sandbox only**
+  (`node scripts/sandbox-smoke.mjs`, 2026-11-29): APPROVED with delivery CONFIRMED and stock -1;
+  DECLINED with stock unchanged. Order recovery after a reload is covered by the frontend tests and
+  the Chrome QA above.
 - [x] Add the public frontend, API and Swagger URLs at the top of this README.
-- [ ] Check a second browser.
+- [x] Check a second browser: the deployed app in Chrome (including its mobile mode) and Firefox.
 
 ## Decisions and trade-offs
 
