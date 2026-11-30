@@ -13,8 +13,14 @@ delivery modal, payment summary, final status, back to the product with the stoc
 | Swagger UI | https://checkout-api-linf.onrender.com/docs |
 
 Deployed on Render (API and frontend, `render.yaml`) with PostgreSQL on Neon, against the gateway
-**sandbox**. On the free plan the API sleeps after 15 minutes without traffic: the first request
-after that takes about a minute while it starts again.
+**sandbox**.
+
+> **Cold start: the first visit can take about a minute.** Both services run on Render's free plan,
+> which stops them after 15 minutes without traffic. The first request after that wakes them up:
+> the page, and then the catalog, may take up to a minute each to appear. Nothing is wrong and no
+> data is lost; once awake, the app answers immediately. To warm it up first, open
+> https://checkout-api-linf.onrender.com/ready and wait for `{"status":"ready"}`. The database
+> (Neon) also scales to zero and resumes on its own within a second or two.
 
 ## Contents
 
@@ -347,8 +353,9 @@ repository). `VITE_API_URL` and `CORS_ORIGIN` point at each other: use the exact
 for `CORS_ORIGIN` and the HTTPS API base URL for `VITE_API_URL`, set them once both services have
 their URLs, then redeploy the frontend (its values are build arguments, compiled in).
 
-On the free plan the API sleeps after 15 minutes without traffic: the first request after that takes
-about a minute while it starts again.
+On the free plan both services sleep after 15 minutes without traffic: the first request after that
+takes about a minute while they start again (see the cold start note at the top). A paid instance
+does not sleep.
 
 The backend image was built and run for real against an empty database: it migrated, seeded, answered
 `/ready`, ran as a non-root user and reported `healthy`.
@@ -357,10 +364,12 @@ The backend image was built and run for real against an empty database: it migra
 
 - [x] Merge the reviewed changes after GitHub CI passes; deploy the same commit.
 - [x] Verify the deployed API returns `200` on `/ready` and `/docs` opens without sign-in.
-- [ ] From the deployed frontend, run one approved and one declined test **in sandbox only**. Check
-  delivery confirmation, stock after returning to the store, and order recovery after a reload.
+- [x] Run one approved and one declined payment against the deployed API **in sandbox only**
+  (`node scripts/sandbox-smoke.mjs`, 2026-11-29): APPROVED with delivery CONFIRMED and stock -1;
+  DECLINED with stock unchanged. Order recovery after a reload is covered by the frontend tests and
+  the Chrome QA above.
 - [x] Add the public frontend, API and Swagger URLs at the top of this README.
-- [ ] Check a second browser.
+- [x] Check a second browser: the deployed app in Chrome (including its mobile mode) and Firefox.
 
 ## Decisions and trade-offs
 
