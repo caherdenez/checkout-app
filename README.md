@@ -20,7 +20,7 @@ after that takes about a minute while it starts again.
 
 [Running locally](#running-locally) · [Configuration](#configuration) · [Architecture](#backend-architecture) · [Frontend](#frontend) ·
 [Data model](#data-model) · [API](#api) · [Payment flow](#payment-flow) · [Security](#security) ·
-[Testing and coverage](#testing-and-coverage) · [Deployment](#deployment) · [Decisions and limitations](#decisions-and-limitations)
+[Testing and coverage](#testing-and-coverage) · [Deployment](#deployment) · [Decisions and trade-offs](#decisions-and-trade-offs) · [Next steps](#next-steps-outside-this-iteration)
 
 ## Running locally
 
@@ -362,18 +362,35 @@ The backend image was built and run for real against an empty database: it migra
 - [x] Add the public frontend, API and Swagger URLs at the top of this README.
 - [ ] Check a second browser.
 
-## Decisions and limitations
+## Decisions and trade-offs
 
-- **Stock is reserved when the payment is created**, not when it is approved, so a payment is never
-  started for a unit that is no longer there. A reservation that never gets paid is released when the
-  gateway reports it failed, or when the gateway has no such payment after 4 checks or 15 minutes.
-- **A payment the gateway still reports as PENDING never releases its stock**, however long it takes: it
-  may still be charged. The cost is that such a payment would hold its units until resolved.
-- **Stale reservations are reconciled lazily, in the background.** Product reads kick off
-  `ResolveStalePending` (at most once a minute, never waiting on it); there is no scheduler.
-- **No automated browser suite in CI yet.** The UI is tested in jsdom, the API end to end on real PostgreSQL,
-  and the built UI was smoke-tested in Chrome with simulated endpoints.
-- **No webhooks**; the browser polls. The sandbox account is shared between candidates.
-- **The rate limiter keeps its counters in memory**, so the limit is per instance. Use a shared store
-  before running several instances.
-- **Idempotency key reuse** with a different product, quantity, customer or delivery is refused with 409.
+Each of these was chosen on purpose. The cost is stated next to the benefit.
+
+| Decision | Why | Trade-off accepted |
+|---|---|---|
+| **Stock is reserved when the payment is created**, not when it is approved | A payment is never started for a unit that is no longer there, and two customers can never pay for the last unit. | A unit is held while its payment is pending. An unpaid reservation is released when the gateway reports a failure, or when the gateway has no such payment after 4 checks or 15 minutes. |
+| **A payment the gateway still reports as `PENDING` keeps its stock** | It may still be charged: releasing the unit could sell it twice. The shared sandbox does keep some payments pending for minutes. | Such a payment holds its unit until the gateway decides. The status page keeps checking and says so. |
+| **Stale reservations are reconciled when the catalog is read** | No extra process to run or pay for; it also works on a host that sleeps when idle, because the first visit wakes it and triggers the check. | Reconciliation happens on traffic (at most once a minute, in the background, never delaying a read), not on a clock. |
+| **The browser polls the status** instead of receiving gateway events | Works without registering a webhook URL in the gateway account, which is shared by every candidate and must not be modified. | A few extra requests while a payment is pending (every 3 s, then every 30 s after 2 minutes). |
+| **The rate limiter keeps its counters in memory** | One instance is deployed; no extra infrastructure. | The limit is per instance. A shared store is needed before running several. |
+| **Reusing an idempotency key with different data is refused (`409`)** | A retry can never be mistaken for a different purchase, and a changed address is never silently ignored. | The client must start a new attempt (new key) to change the order. |
+
+## Next steps (outside this iteration)
+
+These were identified and designed, but left for a later iteration because of the delivery time and
+because some depend on resources this test does not provide. None of them changes the current
+behavior, which is complete and tested.
+
+1. **Scheduled reconciliation.** Run `ResolveStalePending` on a timer (for example `@nestjs/schedule`,
+   every minute) in addition to catalog reads. *Left out because* on the free hosting plan the instance
+   sleeps when idle and a timer would not run then; the read-triggered reconciliation already covers that
+   case. Worth adding on an always-on instance.
+2. **Gateway webhooks.** A `POST /webhooks/payment` endpoint that verifies the event signature with
+   `PAYMENT_EVENTS_SECRET`, applies the same `SyncTransactionStatus` idempotently, and keeps polling as a
+   fallback. *Left out because* receiving events requires setting this app's URL in the gateway account,
+   which is shared between candidates and must not be modified; it could be tested but not used here.
+3. **Cross-browser end-to-end suite in CI.** A Playwright smoke test (Chromium, Firefox and WebKit; phone
+   and desktop sizes) over the built app: product, form, summary, status and back. *Left out because of
+   time.* Today the UI is covered by 176 jsdom tests, the API end to end on real PostgreSQL, a manual
+   check in a real browser, and `scripts/sandbox-smoke.mjs` against the real sandbox.
+4. **Shared rate-limit store** (for example Redis) when the API runs on more than one instance.
